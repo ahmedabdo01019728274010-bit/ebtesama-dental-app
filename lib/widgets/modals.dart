@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import '../models/clinic_models.dart';
 import '../state/clinic_store.dart';
@@ -53,7 +54,9 @@ Future<void> _showRtlSheet(BuildContext context, String title, Widget child) {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Text(title, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+                    Flexible(
+                      child: Text(title, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+                    ),
                     IconButton(
                       onPressed: () => Navigator.pop(ctx),
                       icon: const Icon(Icons.close),
@@ -76,12 +79,21 @@ void openBookingSheet(
   BuildContext context,
   ClinicStore store, {
   String? preDoctorId,
-  String? preServiceId,
+  String? preServiceName,
+  int? prePrice,
 }) {
-  String patientId = store.role == UserRole.patient ? store.currentPatientId : store.selectedDoctorPatientId;
-  String branchId = store.branches.first.id;
-  String serviceId = preServiceId ?? store.services.first.id;
+  if (store.isStaff && store.patients.isEmpty) {
+    showSnack(context, 'أضف مريضاً أولاً قبل تسجيل حجز', isError: true);
+    openAddPatientSheet(context, store);
+    return;
+  }
+
+  String patientId = store.isPatient
+      ? store.currentPatientId!
+      : (store.selectedDoctorPatientId ?? store.patients.first.id);
   String doctorId = preDoctorId ?? store.doctors.first.id;
+  String? selectedServiceId = store.services.isNotEmpty ? store.services.first.id : null;
+  final customServiceCtrl = TextEditingController(text: preServiceName ?? 'كشف عام');
   String date = formatIsoDate(0);
   String time = kTimeSlots[4];
   final noteCtrl = TextEditingController();
@@ -94,7 +106,7 @@ void openBookingSheet(
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            if (store.role == UserRole.doctor) ...[
+            if (store.isStaff) ...[
               DropdownButtonFormField<String>(
                 initialValue: patientId,
                 decoration: const InputDecoration(labelText: 'المريض'),
@@ -105,29 +117,33 @@ void openBookingSheet(
               ),
               const SizedBox(height: 10),
             ],
-            DropdownButtonFormField<String>(
-              initialValue: branchId,
-              decoration: const InputDecoration(labelText: 'الفرع'),
-              items: store.branches
-                  .map((b) => DropdownMenuItem(value: b.id, child: Text(b.name)))
-                  .toList(),
-              onChanged: (v) => setLocal(() => branchId = v!),
-            ),
-            const SizedBox(height: 10),
-            DropdownButtonFormField<String>(
-              initialValue: serviceId,
-              decoration: const InputDecoration(labelText: 'الخدمة المطلوبة'),
-              items: store.services
-                  .map((s) => DropdownMenuItem(value: s.id, child: Text('${s.name} — ${formatMoney(s.price)}')))
-                  .toList(),
-              onChanged: (v) => setLocal(() => serviceId = v!),
-            ),
-            const SizedBox(height: 10),
+            if (store.services.isNotEmpty) ...[
+              DropdownButtonFormField<String>(
+                initialValue: selectedServiceId,
+                decoration: const InputDecoration(labelText: 'الخدمة المطلوبة'),
+                items: [
+                  ...store.services.map((s) => DropdownMenuItem(
+                        value: s.id,
+                        child: Text(s.price > 0 ? '${s.name} — ${formatMoney(s.price)}' : s.name),
+                      )),
+                  const DropdownMenuItem(value: '__custom__', child: Text('خدمة أخرى (اكتبها يدوياً)')),
+                ],
+                onChanged: (v) => setLocal(() => selectedServiceId = v),
+              ),
+              const SizedBox(height: 10),
+            ],
+            if (store.services.isEmpty || selectedServiceId == '__custom__') ...[
+              TextField(
+                controller: customServiceCtrl,
+                decoration: const InputDecoration(labelText: 'نوع الكشف / الخدمة المطلوبة'),
+              ),
+              const SizedBox(height: 10),
+            ],
             DropdownButtonFormField<String>(
               initialValue: doctorId,
               decoration: const InputDecoration(labelText: 'الطبيب'),
               items: store.doctors
-                  .map((d) => DropdownMenuItem(value: d.id, child: Text('${d.name} (${d.specialty})')))
+                  .map((d) => DropdownMenuItem(value: d.id, child: Text(d.name)))
                   .toList(),
               onChanged: (v) => setLocal(() => doctorId = v!),
             ),
@@ -141,7 +157,7 @@ void openBookingSheet(
                         context: ctx,
                         initialDate: DateTime.now(),
                         firstDate: DateTime.now(),
-                        lastDate: DateTime.now().add(const Duration(days: 120)),
+                        lastDate: DateTime.now().add(const Duration(days: 180)),
                       );
                       if (picked != null) {
                         setLocal(() {
@@ -170,17 +186,24 @@ void openBookingSheet(
               maxLines: 2,
               decoration: const InputDecoration(
                 labelText: 'ملاحظات أو وصف الألم (اختياري)',
-                hintText: 'مثال: ألم مع المشروبات الباردة...',
               ),
             ),
             const SizedBox(height: 14),
             FilledButton(
               onPressed: () {
+                String svcName = customServiceCtrl.text.trim();
+                int price = prePrice ?? 0;
+                if (selectedServiceId != null && selectedServiceId != '__custom__') {
+                  final svc = store.services.firstWhere((e) => e.id == selectedServiceId);
+                  svcName = svc.name;
+                  price = svc.price;
+                }
+                if (svcName.isEmpty) svcName = 'كشف عام';
                 store.bookAppointment(
                   patientId: patientId,
-                  branchId: branchId,
-                  serviceId: serviceId,
                   doctorId: doctorId,
+                  serviceName: svcName,
+                  price: price,
                   date: date,
                   time: time,
                   note: noteCtrl.text,
@@ -217,7 +240,7 @@ void openRescheduleSheet(BuildContext context, ClinicStore store, Appointment ap
                 context: ctx,
                 initialDate: DateTime.now().add(const Duration(days: 1)),
                 firstDate: DateTime.now(),
-                lastDate: DateTime.now().add(const Duration(days: 120)),
+                lastDate: DateTime.now().add(const Duration(days: 180)),
               );
               if (picked != null) {
                 setLocal(() {
@@ -294,7 +317,7 @@ void openToothSheet(
               children: [
                 const Text('ملاحظات الطبيب', style: TextStyle(fontWeight: FontWeight.w700)),
                 const SizedBox(height: 4),
-                Text(existing?.note.isNotEmpty == true ? existing!.note : 'لا توجد ملاحظات مسجلة، السن بصحة جيدة.'),
+                Text(existing?.note.isNotEmpty == true ? existing!.note : 'لا توجد ملاحظات مسجلة.'),
                 if (existing?.date.isNotEmpty == true) ...[
                   const SizedBox(height: 6),
                   Text('آخر تحديث: ${existing!.date}', style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.onSurfaceVariant)),
@@ -302,14 +325,16 @@ void openToothSheet(
               ],
             ),
           ),
-          const SizedBox(height: 14),
-          FilledButton(
-            onPressed: () {
-              Navigator.pop(context);
-              openBookingSheet(context, store);
-            },
-            child: const Text('حجز فحص لهذا السن'),
-          ),
+          if (store.isPatient) ...[
+            const SizedBox(height: 14),
+            FilledButton(
+              onPressed: () {
+                Navigator.pop(context);
+                openBookingSheet(context, store, preServiceName: 'فحص السن رقم $toothNumber');
+              },
+              child: const Text('حجز فحص لهذا السن'),
+            ),
+          ],
         ],
       ),
     );
@@ -340,9 +365,7 @@ void openToothSheet(
           TextField(
             controller: noteCtrl,
             maxLines: 2,
-            decoration: const InputDecoration(
-              labelText: 'ملاحظة طبية / خطة العلاج',
-            ),
+            decoration: const InputDecoration(labelText: 'ملاحظة طبية / خطة العلاج'),
           ),
           const SizedBox(height: 14),
           FilledButton(
@@ -388,11 +411,11 @@ void openXraySheet(BuildContext context, XrayReport xr) {
 
 void openPaySheet(BuildContext context, ClinicStore store, Invoice inv) {
   final amtCtrl = TextEditingController(text: '${inv.remaining}');
-  String method = 'إنستاباي';
+  String method = 'كاش';
 
   _showRtlSheet(
     context,
-    'سداد الفاتورة #${inv.id}',
+    'تحصيل الفاتورة #${inv.id}',
     StatefulBuilder(
       builder: (ctx, setLocal) => Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -414,7 +437,7 @@ void openPaySheet(BuildContext context, ClinicStore store, Invoice inv) {
           DropdownButtonFormField<String>(
             initialValue: method,
             decoration: const InputDecoration(labelText: 'طريقة الدفع'),
-            items: const ['إنستاباي', 'فودافون كاش', 'فيزا', 'كاش']
+            items: const ['كاش', 'إنستاباي', 'فودافون كاش', 'فيزا']
                 .map((m) => DropdownMenuItem(value: m, child: Text(m)))
                 .toList(),
             onChanged: (v) => setLocal(() => method = v!),
@@ -431,7 +454,7 @@ void openPaySheet(BuildContext context, ClinicStore store, Invoice inv) {
               Navigator.pop(ctx);
               showSnack(context, 'تم تسجيل دفع ${formatMoney(amt)} عبر $method');
             },
-            child: const Text('تأكيد الدفع'),
+            child: const Text('تأكيد السداد'),
           ),
         ],
       ),
@@ -440,7 +463,7 @@ void openPaySheet(BuildContext context, ClinicStore store, Invoice inv) {
 }
 
 void openReceiptSheet(BuildContext context, ClinicStore store, Invoice inv) {
-  final p = store.getPatient(inv.patientId);
+  final p = store.findPatientById(inv.patientId);
   _showRtlSheet(
     context,
     'إيصال #${inv.id}',
@@ -450,13 +473,15 @@ void openReceiptSheet(BuildContext context, ClinicStore store, Invoice inv) {
         Center(
           child: Column(
             children: [
-              Text(store.clinicName, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
-              Text('إيصال سداد • ${inv.date}', style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant)),
+              Text(store.clinicName, textAlign: TextAlign.center, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+              const SizedBox(height: 2),
+              Text(store.clinicAddress, textAlign: TextAlign.center, style: TextStyle(fontSize: 11.5, color: Theme.of(context).colorScheme.onSurfaceVariant)),
+              Text('إيصال سداد • ${inv.date}', style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.onSurfaceVariant)),
             ],
           ),
         ),
         const SizedBox(height: 12),
-        Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [const Text('المريض'), Text(p.name, style: const TextStyle(fontWeight: FontWeight.w700))]),
+        Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [const Text('المريض'), Text(p?.name ?? '-', style: const TextStyle(fontWeight: FontWeight.w700))]),
         const SizedBox(height: 4),
         Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [const Text('طريقة الدفع'), Text(inv.method, style: const TextStyle(fontWeight: FontWeight.w700))]),
         const Divider(height: 22),
@@ -473,136 +498,98 @@ void openReceiptSheet(BuildContext context, ClinicStore store, Invoice inv) {
   );
 }
 
-void openChatSheet(BuildContext context, ClinicStore store) {
+void openChatSheet(BuildContext context, ClinicStore store, String patientId) {
   final msgCtrl = TextEditingController();
+  final patient = store.findPatientById(patientId);
   _showRtlSheet(
     context,
-    'المحادثة المباشرة مع العيادة',
+    store.isPatient ? 'التواصل مع العيادة' : 'محادثة: ${patient?.name ?? 'مريض'}',
     AnimatedBuilder(
       animation: store,
-      builder: (ctx, _) => Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          SizedBox(
-            height: 260,
-            child: ListView.separated(
-              itemCount: store.messages.length,
-              separatorBuilder: (_, _) => const SizedBox(height: 8),
-              itemBuilder: (_, idx) {
-                final m = store.messages[idx];
-                return Align(
-                  alignment: m.fromPatient ? Alignment.centerRight : Alignment.centerLeft,
-                  child: Container(
-                    constraints: const BoxConstraints(maxWidth: 270),
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-                    decoration: BoxDecoration(
-                      color: m.fromPatient
-                          ? Theme.of(ctx).colorScheme.primary
-                          : Theme.of(ctx).colorScheme.surfaceContainerHighest,
-                      borderRadius: BorderRadius.circular(14),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          m.text,
-                          style: TextStyle(
-                            color: m.fromPatient
-                                ? Theme.of(ctx).colorScheme.onPrimary
-                                : Theme.of(ctx).colorScheme.onSurface,
-                            fontSize: 13,
-                          ),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          m.time,
-                          style: TextStyle(
-                            fontSize: 10.5,
-                            color: (m.fromPatient
-                                    ? Theme.of(ctx).colorScheme.onPrimary
-                                    : Theme.of(ctx).colorScheme.onSurfaceVariant)
-                                .withValues(alpha: 0.78),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                );
-              },
-            ),
-          ),
-          const SizedBox(height: 10),
-          Row(
-            children: [
-              Expanded(
-                child: TextField(
-                  controller: msgCtrl,
-                  decoration: const InputDecoration(hintText: 'اكتب رسالتك...'),
-                ),
-              ),
-              const SizedBox(width: 8),
-              IconButton.filled(
-                onPressed: () {
-                  if (msgCtrl.text.trim().isEmpty) return;
-                  store.sendMessage(msgCtrl.text);
-                  msgCtrl.clear();
-                },
-                icon: const Icon(Icons.send),
-              ),
-            ],
-          ),
-        ],
-      ),
-    ),
-  );
-}
-
-void openOffersSheet(BuildContext context, ClinicStore store) {
-  _showRtlSheet(
-    context,
-    'نقاط الولاء والعروض',
-    AnimatedBuilder(
-      animation: store,
-      builder: (ctx, _) => Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text('رصيدك الحالي: ${store.currentPatient.points} نقطة', style: const TextStyle(fontWeight: FontWeight.w700, color: AppTheme.warningAmber)),
-          const SizedBox(height: 10),
-          ...store.offers.map((o) => Padding(
-            padding: const EdgeInsets.only(bottom: 10),
-            child: Card(
-              child: Padding(
-                padding: const EdgeInsets.all(12),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Expanded(child: Text(o.title, style: const TextStyle(fontWeight: FontWeight.w700))),
-                        StatusPill(label: '${o.costPoints} نقطة', color: AppTheme.warningAmber),
-                      ],
-                    ),
-                    const SizedBox(height: 4),
-                    Text(o.description, style: TextStyle(fontSize: 12, color: Theme.of(ctx).colorScheme.onSurfaceVariant)),
-                    const SizedBox(height: 8),
-                    if (o.redeemed)
-                      Text('تم الاستبدال — الكود: ${o.code}', style: const TextStyle(color: AppTheme.successGreen, fontWeight: FontWeight.w700))
-                    else
-                      FilledButton.tonal(
-                        onPressed: () {
-                          final ok = store.redeemOffer(o.id);
-                          showSnack(context, ok ? 'تم استبدال العرض! الكود: ${o.code}' : 'نقاطك غير كافية حالياً', isError: !ok);
-                        },
-                        child: const Text('استبدال النقاط'),
+      builder: (ctx, _) {
+        final list = store.messagesForPatient(patientId);
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            SizedBox(
+              height: 240,
+              child: list.isEmpty
+                  ? Center(
+                      child: Text(
+                        'لا توجد رسائل بعد. ابدأ المحادثة الآن.',
+                        style: TextStyle(color: Theme.of(ctx).colorScheme.onSurfaceVariant),
                       ),
-                  ],
-                ),
-              ),
+                    )
+                  : ListView.separated(
+                      itemCount: list.length,
+                      separatorBuilder: (_, _) => const SizedBox(height: 8),
+                      itemBuilder: (_, idx) {
+                        final m = list[idx];
+                        final isMine = store.isPatient ? m.fromPatient : !m.fromPatient;
+                        return Align(
+                          alignment: isMine ? Alignment.centerRight : Alignment.centerLeft,
+                          child: Container(
+                            constraints: const BoxConstraints(maxWidth: 270),
+                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+                            decoration: BoxDecoration(
+                              color: isMine
+                                  ? Theme.of(ctx).colorScheme.primary
+                                  : Theme.of(ctx).colorScheme.surfaceContainerHighest,
+                              borderRadius: BorderRadius.circular(14),
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  m.text,
+                                  style: TextStyle(
+                                    color: isMine
+                                        ? Theme.of(ctx).colorScheme.onPrimary
+                                        : Theme.of(ctx).colorScheme.onSurface,
+                                    fontSize: 13,
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  '${m.senderName} • ${m.time}',
+                                  style: TextStyle(
+                                    fontSize: 10.5,
+                                    color: (isMine
+                                            ? Theme.of(ctx).colorScheme.onPrimary
+                                            : Theme.of(ctx).colorScheme.onSurfaceVariant)
+                                        .withValues(alpha: 0.78),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        );
+                      },
+                    ),
             ),
-          )),
-        ],
-      ),
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: msgCtrl,
+                    decoration: const InputDecoration(hintText: 'اكتب رسالتك...'),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                IconButton.filled(
+                  onPressed: () {
+                    if (msgCtrl.text.trim().isEmpty) return;
+                    store.sendMessage(patientId: patientId, text: msgCtrl.text);
+                    msgCtrl.clear();
+                  },
+                  icon: const Icon(Icons.send),
+                ),
+              ],
+            ),
+          ],
+        );
+      },
     ),
   );
 }
@@ -610,7 +597,7 @@ void openOffersSheet(BuildContext context, ClinicStore store) {
 void openEmergencySheet(BuildContext context, ClinicStore store) {
   _showRtlSheet(
     context,
-    'طوارئ الأسنان (24 ساعة)',
+    'طوارئ الأسنان وإرشادات سريعة',
     Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -624,7 +611,7 @@ void openEmergencySheet(BuildContext context, ClinicStore store) {
           child: const Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text('إسعافات سريعة قبل الوصول:', style: TextStyle(color: AppTheme.errorRed, fontWeight: FontWeight.w800)),
+              Text('إسعافات سريعة قبل الوصول للعيادة:', style: TextStyle(color: AppTheme.errorRed, fontWeight: FontWeight.w800)),
               SizedBox(height: 6),
               Text('• ألم شديد: مضمضة بمياه دافئة وملح بدون وضع أسبرين على اللثة.'),
               Text('• تورم أو خراج: كمادات ثلج خارجية 15 دقيقة.'),
@@ -632,31 +619,26 @@ void openEmergencySheet(BuildContext context, ClinicStore store) {
             ],
           ),
         ),
-        const SizedBox(height: 12),
-        Row(
-          children: [
-            Expanded(
-              child: FilledButton(
-                style: FilledButton.styleFrom(backgroundColor: AppTheme.errorRed),
-                onPressed: () {
-                  Navigator.pop(context);
-                  showSnack(context, 'خط الطوارئ المباشر: 16890');
-                },
-                child: const Text('اتصال 16890'),
-              ),
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: FilledButton(
-                onPressed: () {
-                  Navigator.pop(context);
-                  openBookingSheet(context, store);
-                },
-                child: const Text('حجز كشف عاجل'),
-              ),
-            ),
-          ],
+        const SizedBox(height: 10),
+        Card(
+          child: ListTile(
+            leading: const Icon(Icons.location_on_outlined, color: AppTheme.primaryTeal),
+            title: Text(store.clinicName, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
+            subtitle: Text(store.clinicAddress),
+          ),
         ),
+        if (store.clinicPhone.isNotEmpty) ...[
+          const SizedBox(height: 8),
+          FilledButton.icon(
+            style: FilledButton.styleFrom(backgroundColor: AppTheme.errorRed),
+            onPressed: () {
+              Clipboard.setData(ClipboardData(text: store.clinicPhone));
+              showSnack(context, 'تم نسخ رقم العيادة: ${store.clinicPhone}');
+            },
+            icon: const Icon(Icons.phone),
+            label: Text('نسخ رقم العيادة: ${store.clinicPhone}'),
+          ),
+        ],
       ],
     ),
   );
@@ -666,22 +648,27 @@ void openNotificationsSheet(BuildContext context, ClinicStore store) {
   store.markAllNotificationsRead();
   _showRtlSheet(
     context,
-    'الإشعارات والتذكيرات',
-    Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: store.notifications
-          .map((n) => Padding(
-                padding: const EdgeInsets.only(bottom: 8),
-                child: Card(
-                  child: ListTile(
-                    leading: const Icon(Icons.notifications_active_outlined, color: AppTheme.primaryTeal),
-                    title: Text(n.text, style: const TextStyle(fontSize: 13)),
-                    subtitle: Text(n.timeAgo, style: const TextStyle(fontSize: 11.5)),
-                  ),
-                ),
-              ))
-          .toList(),
-    ),
+    'الإشعارات والتنبيهات',
+    store.notifications.isEmpty
+        ? const Padding(
+            padding: EdgeInsets.all(24),
+            child: Center(child: Text('لا توجد إشعارات حالياً')),
+          )
+        : Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: store.notifications
+                .map((n) => Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: Card(
+                        child: ListTile(
+                          leading: const Icon(Icons.notifications_active_outlined, color: AppTheme.primaryTeal),
+                          title: Text(n.text, style: const TextStyle(fontSize: 13)),
+                          subtitle: Text(n.timeAgo, style: const TextStyle(fontSize: 11.5)),
+                        ),
+                      ),
+                    ))
+                .toList(),
+          ),
   );
 }
 
@@ -690,7 +677,8 @@ void openAddPatientSheet(BuildContext context, ClinicStore store) {
   final phoneCtrl = TextEditingController();
   final ageCtrl = TextEditingController(text: '30');
   final allergyCtrl = TextEditingController();
-  String blood = 'O+';
+  final condCtrl = TextEditingController();
+  String blood = 'غير محدد';
 
   _showRtlSheet(
     context,
@@ -711,7 +699,7 @@ void openAddPatientSheet(BuildContext context, ClinicStore store) {
                 child: DropdownButtonFormField<String>(
                   initialValue: blood,
                   decoration: const InputDecoration(labelText: 'فصيلة الدم'),
-                  items: const ['O+', 'O-', 'A+', 'A-', 'B+', 'B-', 'AB+', 'AB-']
+                  items: const ['غير محدد', 'O+', 'O-', 'A+', 'A-', 'B+', 'B-', 'AB+', 'AB-']
                       .map((b) => DropdownMenuItem(value: b, child: Text(b)))
                       .toList(),
                   onChanged: (v) => setLocal(() => blood = v!),
@@ -721,6 +709,8 @@ void openAddPatientSheet(BuildContext context, ClinicStore store) {
           ),
           const SizedBox(height: 10),
           TextField(controller: allergyCtrl, decoration: const InputDecoration(labelText: 'حساسية من أدوية (اختياري)')),
+          const SizedBox(height: 10),
+          TextField(controller: condCtrl, decoration: const InputDecoration(labelText: 'أمراض مزمنة (اختياري)')),
           const SizedBox(height: 14),
           FilledButton(
             onPressed: () {
@@ -731,12 +721,13 @@ void openAddPatientSheet(BuildContext context, ClinicStore store) {
               store.addPatient(
                 name: nameCtrl.text,
                 phone: phoneCtrl.text,
-                age: int.tryParse(ageCtrl.text) ?? 30,
+                age: int.tryParse(ageCtrl.text) ?? 0,
                 bloodType: blood,
                 allergy: allergyCtrl.text,
+                condition: condCtrl.text,
               );
               Navigator.pop(ctx);
-              showSnack(context, 'تم إنشاء ملف المريض بنجاح');
+              showSnack(context, 'تم إنشاء ملف المريض وحفظه');
             },
             child: const Text('حفظ ملف المريض'),
           ),
@@ -780,7 +771,7 @@ void openAddRxSheet(BuildContext context, ClinicStore store, Patient patient) {
               note: noteCtrl.text,
             );
             Navigator.pop(context);
-            showSnack(context, 'تم إصدار الروشتة');
+            showSnack(context, 'تم إصدار الروشتة وحفظها');
           },
           child: const Text('إصدار الروشتة'),
         ),
@@ -789,11 +780,16 @@ void openAddRxSheet(BuildContext context, ClinicStore store, Patient patient) {
   );
 }
 
-void openAddInvoiceSheet(BuildContext context, ClinicStore store, String prePatientId) {
-  String patientId = prePatientId;
-  String serviceId = store.services.first.id;
-  String method = 'كاش';
+void openAddInvoiceSheet(BuildContext context, ClinicStore store, {String? prePatientId}) {
+  if (store.patients.isEmpty) {
+    showSnack(context, 'أضف مريضاً أولاً قبل إنشاء فاتورة', isError: true);
+    return;
+  }
+  String patientId = prePatientId ?? store.patients.first.id;
+  final itemCtrl = TextEditingController(text: store.services.isNotEmpty ? store.services.first.name : 'كشف وعلاج');
+  final totalCtrl = TextEditingController(text: store.services.isNotEmpty ? '${store.services.first.price}' : '');
   final paidCtrl = TextEditingController();
+  String method = 'كاش';
 
   _showRtlSheet(
     context,
@@ -809,25 +805,32 @@ void openAddInvoiceSheet(BuildContext context, ClinicStore store, String prePati
             onChanged: (v) => setLocal(() => patientId = v!),
           ),
           const SizedBox(height: 10),
-          DropdownButtonFormField<String>(
-            initialValue: serviceId,
-            decoration: const InputDecoration(labelText: 'الخدمة'),
-            items: store.services
-                .map((s) => DropdownMenuItem(value: s.id, child: Text('${s.name} — ${formatMoney(s.price)}')))
-                .toList(),
-            onChanged: (v) => setLocal(() => serviceId = v!),
-          ),
+          TextField(controller: itemCtrl, decoration: const InputDecoration(labelText: 'الخدمة / البيان')),
           const SizedBox(height: 10),
-          TextField(
-            controller: paidCtrl,
-            keyboardType: TextInputType.number,
-            decoration: const InputDecoration(labelText: 'المدفوع الآن (اتركه فارغاً للسداد الكامل)'),
+          Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: totalCtrl,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(labelText: 'الإجمالي (ج.م)'),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: TextField(
+                  controller: paidCtrl,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(labelText: 'المدفوع (اختياري)'),
+                ),
+              ),
+            ],
           ),
           const SizedBox(height: 10),
           DropdownButtonFormField<String>(
             initialValue: method,
             decoration: const InputDecoration(labelText: 'طريقة الدفع'),
-            items: const ['كاش', 'إنستاباي', 'فيزا', 'فودافون كاش']
+            items: const ['كاش', 'إنستاباي', 'فودافون كاش', 'فيزا']
                 .map((m) => DropdownMenuItem(value: m, child: Text(m)))
                 .toList(),
             onChanged: (v) => setLocal(() => method = v!),
@@ -835,11 +838,21 @@ void openAddInvoiceSheet(BuildContext context, ClinicStore store, String prePati
           const SizedBox(height: 14),
           FilledButton(
             onPressed: () {
-              final svc = store.getService(serviceId);
-              final paid = paidCtrl.text.trim().isEmpty ? svc.price : (int.tryParse(paidCtrl.text) ?? 0);
-              store.addInvoice(patientId: patientId, serviceId: serviceId, paid: paid, method: method);
+              final total = int.tryParse(totalCtrl.text.trim()) ?? 0;
+              if (total <= 0) {
+                showSnack(context, 'أدخل مبلغ الفاتورة الصحيح', isError: true);
+                return;
+              }
+              final paid = paidCtrl.text.trim().isEmpty ? total : (int.tryParse(paidCtrl.text.trim()) ?? 0);
+              store.addInvoice(
+                patientId: patientId,
+                itemName: itemCtrl.text,
+                total: total,
+                paid: paid,
+                method: method,
+              );
               Navigator.pop(ctx);
-              showSnack(context, 'تم إنشاء الفاتورة بنجاح');
+              showSnack(context, 'تم إنشاء الفاتورة وحفظها');
             },
             child: const Text('حفظ الفاتورة'),
           ),
@@ -892,6 +905,49 @@ void openAddInventorySheet(BuildContext context, ClinicStore store) {
   );
 }
 
+void openAddServiceSheet(BuildContext context, ClinicStore store) {
+  final nameCtrl = TextEditingController();
+  final priceCtrl = TextEditingController();
+  final durCtrl = TextEditingController(text: '30 د');
+  final catCtrl = TextEditingController(text: 'عام');
+
+  _showRtlSheet(
+    context,
+    'إضافة خدمة وسعر',
+    Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        TextField(controller: nameCtrl, decoration: const InputDecoration(labelText: 'اسم الخدمة')),
+        const SizedBox(height: 10),
+        Row(
+          children: [
+            Expanded(child: TextField(controller: priceCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'السعر (ج.م)'))),
+            const SizedBox(width: 8),
+            Expanded(child: TextField(controller: durCtrl, decoration: const InputDecoration(labelText: 'المدة'))),
+          ],
+        ),
+        const SizedBox(height: 10),
+        TextField(controller: catCtrl, decoration: const InputDecoration(labelText: 'التصنيف')),
+        const SizedBox(height: 14),
+        FilledButton(
+          onPressed: () {
+            if (nameCtrl.text.trim().isEmpty) return;
+            store.addService(
+              name: nameCtrl.text,
+              price: int.tryParse(priceCtrl.text.trim()) ?? 0,
+              duration: durCtrl.text,
+              category: catCtrl.text,
+            );
+            Navigator.pop(context);
+            showSnack(context, 'تم إضافة الخدمة');
+          },
+          child: const Text('إضافة الخدمة'),
+        ),
+      ],
+    ),
+  );
+}
+
 void openEditServicePriceSheet(BuildContext context, ClinicStore store, DentalService service) {
   final priceCtrl = TextEditingController(text: '${service.price}');
   _showRtlSheet(
@@ -902,45 +958,250 @@ void openEditServicePriceSheet(BuildContext context, ClinicStore store, DentalSe
       children: [
         TextField(controller: priceCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'السعر الجديد (ج.م)')),
         const SizedBox(height: 14),
-        FilledButton(
-          onPressed: () {
-            final p = int.tryParse(priceCtrl.text.trim());
-            if (p == null || p < 0) return;
-            store.updateServicePrice(service.id, p);
-            Navigator.pop(context);
-            showSnack(context, 'تم تحديث السعر بنجاح');
-          },
-          child: const Text('حفظ السعر'),
+        Row(
+          children: [
+            Expanded(
+              child: FilledButton(
+                onPressed: () {
+                  final p = int.tryParse(priceCtrl.text.trim());
+                  if (p == null || p < 0) return;
+                  store.updateServicePrice(service.id, p);
+                  Navigator.pop(context);
+                  showSnack(context, 'تم تحديث السعر');
+                },
+                child: const Text('حفظ السعر'),
+              ),
+            ),
+            const SizedBox(width: 8),
+            IconButton.outlined(
+              color: AppTheme.errorRed,
+              onPressed: () {
+                store.deleteService(service.id);
+                Navigator.pop(context);
+                showSnack(context, 'تم حذف الخدمة', isError: true);
+              },
+              icon: const Icon(Icons.delete_outline),
+            ),
+          ],
         ),
       ],
     ),
   );
 }
 
-void openBackupDialog(BuildContext context, ClinicStore store) {
-  final jsonText = store.exportBackupJson();
+void openClinicInfoSheet(BuildContext context, ClinicStore store) {
+  final phoneCtrl = TextEditingController(text: store.clinicPhone);
+  final hoursCtrl = TextEditingController(text: store.clinicHours);
   _showRtlSheet(
     context,
-    'نسخة احتياطية JSON',
+    'بيانات التواصل والمواعيد',
     Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Container(
-          height: 240,
-          padding: const EdgeInsets.all(12),
-          decoration: BoxDecoration(
-            color: Theme.of(context).colorScheme.surfaceContainerHighest.withValues(alpha: 0.5),
-            borderRadius: BorderRadius.circular(12),
+        TextField(controller: phoneCtrl, keyboardType: TextInputType.phone, decoration: const InputDecoration(labelText: 'رقم هاتف العيادة')),
+        const SizedBox(height: 10),
+        TextField(controller: hoursCtrl, decoration: const InputDecoration(labelText: 'مواعيد العمل')),
+        const SizedBox(height: 14),
+        FilledButton(
+          onPressed: () {
+            store.updateClinicInfo(phone: phoneCtrl.text, hours: hoursCtrl.text);
+            Navigator.pop(context);
+            showSnack(context, 'تم حفظ بيانات العيادة');
+          },
+          child: const Text('حفظ'),
+        ),
+      ],
+    ),
+  );
+}
+
+void openChangePasswordsSheet(BuildContext context, ClinicStore store) {
+  String staffId = store.staff.first.id;
+  final newPassCtrl = TextEditingController();
+  _showRtlSheet(
+    context,
+    'تغيير كلمات المرور',
+    StatefulBuilder(
+      builder: (ctx, setLocal) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          DropdownButtonFormField<String>(
+            initialValue: staffId,
+            decoration: const InputDecoration(labelText: 'اختر الحساب'),
+            items: store.staff.map((s) => DropdownMenuItem(value: s.id, child: Text(s.name))).toList(),
+            onChanged: (v) => setLocal(() => staffId = v!),
           ),
-          child: SingleChildScrollView(
-            child: Directionality(
-              textDirection: TextDirection.ltr,
-              child: SelectableText(
-                jsonText,
-                style: const TextStyle(fontFamily: 'monospace', fontSize: 11.5),
-              ),
+          const SizedBox(height: 10),
+          TextField(
+            controller: newPassCtrl,
+            obscureText: true,
+            decoration: const InputDecoration(labelText: 'كلمة المرور الجديدة'),
+          ),
+          const SizedBox(height: 14),
+          FilledButton(
+            onPressed: () {
+              if (newPassCtrl.text.trim().length < 3) {
+                showSnack(context, 'كلمة المرور لازم تكون 3 أحرف على الأقل', isError: true);
+                return;
+              }
+              store.updateStaffPassword(staffId, newPassCtrl.text);
+              Navigator.pop(ctx);
+              showSnack(context, 'تم تغيير كلمة المرور بنجاح');
+            },
+            child: const Text('حفظ كلمة المرور'),
+          ),
+        ],
+      ),
+    ),
+  );
+}
+
+void openBackupManagerSheet(BuildContext context, ClinicStore store) {
+  final importCtrl = TextEditingController();
+  final labelCtrl = TextEditingController();
+  _showRtlSheet(
+    context,
+    'النسخ الاحتياطي وحفظ البيانات',
+    AnimatedBuilder(
+      animation: store,
+      builder: (ctx, _) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: AppTheme.successGreen.withValues(alpha: 0.1),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: const Text(
+              'يتم حفظ كل بيانات العيادة تلقائياً على الهاتف، وتقدر كمان تحفظ نسخ احتياطية يدوية أو تنسخ ملف JSON خارجياً.',
+              style: TextStyle(fontSize: 12, color: AppTheme.successGreen, fontWeight: FontWeight.w600),
             ),
           ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: labelCtrl,
+                  decoration: const InputDecoration(hintText: 'اسم النسخة (اختياري)'),
+                ),
+              ),
+              const SizedBox(width: 8),
+              FilledButton.icon(
+                onPressed: () async {
+                  await store.createBackupSnapshot(labelCtrl.text);
+                  labelCtrl.clear();
+                  if (context.mounted) showSnack(context, 'تم حفظ نسخة احتياطية جديدة');
+                },
+                icon: const Icon(Icons.save_outlined, size: 18),
+                label: const Text('حفظ نسخة'),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          OutlinedButton.icon(
+            onPressed: () {
+              final jsonText = store.exportBackupJson();
+              Clipboard.setData(ClipboardData(text: jsonText));
+              showSnack(context, 'تم نسخ بيانات الباكب JSON للحافظة — احفظها في واتساب أو ملاحظاتك!');
+            },
+            icon: const Icon(Icons.copy_all_outlined),
+            label: const Text('نسخ ملف الباكب (JSON) للحافظة'),
+          ),
+          const SizedBox(height: 14),
+          Text('النسخ المحفوظة (${store.backups.length})', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13)),
+          const SizedBox(height: 6),
+          if (store.backups.isEmpty)
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 12),
+              child: Text('لا توجد نسخ محفوظة بعد', textAlign: TextAlign.center, style: TextStyle(fontSize: 12)),
+            )
+          else
+            ...store.backups.map((b) => Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Card(
+                    child: ListTile(
+                      title: Text(b.label, style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700)),
+                      subtitle: Text(
+                        '${b.createdAt} • ${b.patientsCount} مريض • ${b.appointmentsCount} حجز • ${b.invoicesCount} فاتورة',
+                        style: const TextStyle(fontSize: 11),
+                      ),
+                      trailing: Wrap(
+                        spacing: 4,
+                        children: [
+                          IconButton(
+                            tooltip: 'استعادة',
+                            color: AppTheme.primaryTeal,
+                            onPressed: () {
+                              final ok = store.restoreFromSnapshot(b.id);
+                              showSnack(context, ok ? 'تمت استعادة النسخة بنجاح' : 'تعذر استعادة النسخة', isError: !ok);
+                            },
+                            icon: const Icon(Icons.restore),
+                          ),
+                          if (store.canManageClinic)
+                            IconButton(
+                              tooltip: 'حذف',
+                              color: AppTheme.errorRed,
+                              onPressed: () => store.deleteSnapshot(b.id),
+                              icon: const Icon(Icons.delete_outline, size: 20),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
+                )),
+          if (store.canManageClinic) ...[
+            const Divider(height: 24),
+            const Text('استعادة من نص باكب (JSON)', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13)),
+            const SizedBox(height: 6),
+            TextField(
+              controller: importCtrl,
+              maxLines: 3,
+              textDirection: TextDirection.ltr,
+              decoration: const InputDecoration(hintText: 'الصق محتوى الباكب JSON هنا...'),
+            ),
+            const SizedBox(height: 8),
+            FilledButton.tonal(
+              onPressed: () {
+                final ok = store.importBackupJson(importCtrl.text.trim());
+                if (ok) {
+                  importCtrl.clear();
+                  showSnack(context, 'تمت استعادة البيانات من الباكب بنجاح!');
+                } else {
+                  showSnack(context, 'ملف JSON غير صالح', isError: true);
+                }
+              },
+              child: const Text('استعادة البيانات'),
+            ),
+          ],
+        ],
+      ),
+    ),
+  );
+}
+
+void openClearDataConfirmSheet(BuildContext context, ClinicStore store) {
+  _showRtlSheet(
+    context,
+    'مسح جميع السجلات',
+    Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const Text(
+          'سيتم مسح جميع المرضى والحجوزات والفواتير والمخزون والرسائل (مع حفظ نسخة احتياطية تلقائية قبل المسح للرجوع لها عند الحاجة). ستبقى بيانات العيادة والدكاترة وكلمات المرور كما هي.',
+        ),
+        const SizedBox(height: 16),
+        FilledButton(
+          style: FilledButton.styleFrom(backgroundColor: AppTheme.errorRed),
+          onPressed: () async {
+            await store.clearAllRecords();
+            if (context.mounted) {
+              Navigator.pop(context);
+              showSnack(context, 'تم مسح السجلات وحفظ نسخة تلقائية في الباكب');
+            }
+          },
+          child: const Text('تأكيد المسح'),
         ),
       ],
     ),

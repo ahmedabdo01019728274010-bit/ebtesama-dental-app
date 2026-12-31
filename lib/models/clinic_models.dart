@@ -1,7 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import '../theme/app_theme.dart';
 
-enum UserRole { patient, doctor }
+enum UserRole { patient, doctor, nurse }
 
 enum ToothStatus {
   healthy('سليم', AppTheme.primaryTeal),
@@ -15,6 +15,9 @@ enum ToothStatus {
   const ToothStatus(this.label, this.color);
   final String label;
   final Color color;
+
+  static ToothStatus fromName(String? name) =>
+      ToothStatus.values.firstWhere((e) => e.name == name, orElse: () => ToothStatus.healthy);
 }
 
 enum AppointmentStatus {
@@ -28,64 +31,49 @@ enum AppointmentStatus {
   const AppointmentStatus(this.label, this.color);
   final String label;
   final Color color;
+
+  static AppointmentStatus fromName(String? name) =>
+      AppointmentStatus.values.firstWhere((e) => e.name == name, orElse: () => AppointmentStatus.pending);
 }
 
-class Branch {
-  Branch({
+class StaffAccount {
+  StaffAccount({
     required this.id,
     required this.name,
-    required this.address,
-    required this.hours,
-    required this.phone,
-  });
-
-  final String id;
-  final String name;
-  final String address;
-  final String hours;
-  final String phone;
-
-  Map<String, dynamic> toJson() => {
-    'id': id,
-    'name': name,
-    'address': address,
-    'hours': hours,
-    'phone': phone,
-  };
-}
-
-class Doctor {
-  Doctor({
-    required this.id,
-    required this.name,
-    required this.specialty,
-    required this.rating,
-    required this.reviews,
-    required this.experience,
-    required this.branchId,
-    required this.available,
-    required this.nextSlot,
+    required this.title,
+    required this.role,
+    required this.password,
     required this.initials,
+    this.available = true,
   });
 
   final String id;
   final String name;
-  final String specialty;
-  final double rating;
-  final int reviews;
-  final String experience;
-  final String branchId;
-  bool available;
-  final String nextSlot;
+  final String title;
+  final UserRole role;
+  String password;
   final String initials;
+  bool available;
 
   Map<String, dynamic> toJson() => {
-    'id': id,
-    'name': name,
-    'specialty': specialty,
-    'rating': rating,
-    'available': available,
-  };
+        'id': id,
+        'name': name,
+        'title': title,
+        'role': role.name,
+        'password': password,
+        'initials': initials,
+        'available': available,
+      };
+
+  factory StaffAccount.fromJson(Map<String, dynamic> j) => StaffAccount(
+        id: j['id'] as String,
+        name: j['name'] as String,
+        title: (j['title'] as String?) ?? '',
+        role: UserRole.values.firstWhere((e) => e.name == j['role'], orElse: () => UserRole.doctor),
+        password: (j['password'] as String?) ?? 'admin',
+        initials: (j['initials'] as String?) ?? 'د',
+        available: (j['available'] as bool?) ?? true,
+      );
 }
 
 class DentalService {
@@ -98,18 +86,26 @@ class DentalService {
   });
 
   final String id;
-  final String name;
-  final String duration;
+  String name;
+  String duration;
   int price;
-  final String category;
+  String category;
 
   Map<String, dynamic> toJson() => {
-    'id': id,
-    'name': name,
-    'duration': duration,
-    'price': price,
-    'category': category,
-  };
+        'id': id,
+        'name': name,
+        'duration': duration,
+        'price': price,
+        'category': category,
+      };
+
+  factory DentalService.fromJson(Map<String, dynamic> j) => DentalService(
+        id: j['id'] as String,
+        name: j['name'] as String,
+        duration: (j['duration'] as String?) ?? '30 د',
+        price: (j['price'] as num?)?.toInt() ?? 0,
+        category: (j['category'] as String?) ?? 'عام',
+      );
 }
 
 class ToothRecord {
@@ -124,10 +120,16 @@ class ToothRecord {
   String date;
 
   Map<String, dynamic> toJson() => {
-    'status': status.name,
-    'note': note,
-    'date': date,
-  };
+        'status': status.name,
+        'note': note,
+        'date': date,
+      };
+
+  factory ToothRecord.fromJson(Map<String, dynamic> j) => ToothRecord(
+        status: ToothStatus.fromName(j['status'] as String?),
+        note: (j['note'] as String?) ?? '',
+        date: (j['date'] as String?) ?? '',
+      );
 }
 
 class Prescription {
@@ -148,6 +150,26 @@ class Prescription {
   final String date;
   final String doctorName;
   final String note;
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'medication': medication,
+        'dose': dose,
+        'duration': duration,
+        'date': date,
+        'doctorName': doctorName,
+        'note': note,
+      };
+
+  factory Prescription.fromJson(Map<String, dynamic> j) => Prescription(
+        id: j['id'] as String,
+        medication: j['medication'] as String,
+        dose: (j['dose'] as String?) ?? '',
+        duration: (j['duration'] as String?) ?? '',
+        date: (j['date'] as String?) ?? '',
+        doctorName: (j['doctorName'] as String?) ?? '',
+        note: (j['note'] as String?) ?? '',
+      );
 }
 
 class XrayReport {
@@ -164,6 +186,22 @@ class XrayReport {
   final String date;
   final String doctorName;
   final String note;
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'title': title,
+        'date': date,
+        'doctorName': doctorName,
+        'note': note,
+      };
+
+  factory XrayReport.fromJson(Map<String, dynamic> j) => XrayReport(
+        id: j['id'] as String,
+        title: j['title'] as String,
+        date: (j['date'] as String?) ?? '',
+        doctorName: (j['doctorName'] as String?) ?? '',
+        note: (j['note'] as String?) ?? '',
+      );
 }
 
 class Patient {
@@ -183,10 +221,10 @@ class Patient {
   });
 
   final String id;
-  final String name;
-  final String phone;
-  final int age;
-  final String bloodType;
+  String name;
+  String phone;
+  int age;
+  String bloodType;
   final List<String> allergies;
   final List<String> conditions;
   int points;
@@ -196,14 +234,50 @@ class Patient {
   final List<XrayReport> xrays;
 
   Map<String, dynamic> toJson() => {
-    'id': id,
-    'name': name,
-    'phone': phone,
-    'age': age,
-    'bloodType': bloodType,
-    'points': points,
-    'teeth': teeth.map((k, v) => MapEntry('$k', v.toJson())),
-  };
+        'id': id,
+        'name': name,
+        'phone': phone,
+        'age': age,
+        'bloodType': bloodType,
+        'allergies': allergies,
+        'conditions': conditions,
+        'points': points,
+        'lastVisit': lastVisit,
+        'teeth': teeth.map((k, v) => MapEntry('$k', v.toJson())),
+        'prescriptions': prescriptions.map((e) => e.toJson()).toList(),
+        'xrays': xrays.map((e) => e.toJson()).toList(),
+      };
+
+  factory Patient.fromJson(Map<String, dynamic> j) {
+    final rawTeeth = (j['teeth'] as Map<String, dynamic>?) ?? {};
+    final parsedTeeth = <int, ToothRecord>{};
+    rawTeeth.forEach((k, v) {
+      final numKey = int.tryParse(k);
+      if (numKey != null && v is Map<String, dynamic>) {
+        parsedTeeth[numKey] = ToothRecord.fromJson(v);
+      }
+    });
+    return Patient(
+      id: j['id'] as String,
+      name: j['name'] as String,
+      phone: (j['phone'] as String?) ?? '',
+      age: (j['age'] as num?)?.toInt() ?? 0,
+      bloodType: (j['bloodType'] as String?) ?? 'غير محدد',
+      allergies: List<String>.from((j['allergies'] as List?) ?? const ['لا توجد']),
+      conditions: List<String>.from((j['conditions'] as List?) ?? const ['لا توجد']),
+      points: (j['points'] as num?)?.toInt() ?? 0,
+      lastVisit: (j['lastVisit'] as String?) ?? '',
+      teeth: parsedTeeth,
+      prescriptions: ((j['prescriptions'] as List?) ?? const [])
+          .whereType<Map<String, dynamic>>()
+          .map(Prescription.fromJson)
+          .toList(),
+      xrays: ((j['xrays'] as List?) ?? const [])
+          .whereType<Map<String, dynamic>>()
+          .map(XrayReport.fromJson)
+          .toList(),
+    );
+  }
 }
 
 class Appointment {
@@ -211,8 +285,8 @@ class Appointment {
     required this.id,
     required this.patientId,
     required this.doctorId,
-    required this.serviceId,
-    required this.branchId,
+    required this.serviceName,
+    required this.price,
     required this.date,
     required this.time,
     required this.status,
@@ -223,8 +297,8 @@ class Appointment {
   final String id;
   final String patientId;
   final String doctorId;
-  final String serviceId;
-  final String branchId;
+  final String serviceName;
+  final int price;
   String date;
   String time;
   AppointmentStatus status;
@@ -232,21 +306,42 @@ class Appointment {
   bool remind;
 
   Map<String, dynamic> toJson() => {
-    'id': id,
-    'patientId': patientId,
-    'doctorId': doctorId,
-    'serviceId': serviceId,
-    'branchId': branchId,
-    'date': date,
-    'time': time,
-    'status': status.name,
-  };
+        'id': id,
+        'patientId': patientId,
+        'doctorId': doctorId,
+        'serviceName': serviceName,
+        'price': price,
+        'date': date,
+        'time': time,
+        'status': status.name,
+        'note': note,
+        'remind': remind,
+      };
+
+  factory Appointment.fromJson(Map<String, dynamic> j) => Appointment(
+        id: j['id'] as String,
+        patientId: j['patientId'] as String,
+        doctorId: j['doctorId'] as String,
+        serviceName: (j['serviceName'] as String?) ?? 'كشف عام',
+        price: (j['price'] as num?)?.toInt() ?? 0,
+        date: (j['date'] as String?) ?? '',
+        time: (j['time'] as String?) ?? '',
+        status: AppointmentStatus.fromName(j['status'] as String?),
+        note: (j['note'] as String?) ?? '',
+        remind: (j['remind'] as bool?) ?? true,
+      );
 }
 
 class InvoiceItem {
   InvoiceItem({required this.name, required this.price});
   final String name;
   final int price;
+
+  Map<String, dynamic> toJson() => {'name': name, 'price': price};
+  factory InvoiceItem.fromJson(Map<String, dynamic> j) => InvoiceItem(
+        name: (j['name'] as String?) ?? '',
+        price: (j['price'] as num?)?.toInt() ?? 0,
+      );
 }
 
 class Invoice {
@@ -272,13 +367,27 @@ class Invoice {
   bool get isPaid => remaining == 0;
 
   Map<String, dynamic> toJson() => {
-    'id': id,
-    'patientId': patientId,
-    'date': date,
-    'total': total,
-    'paid': paid,
-    'method': method,
-  };
+        'id': id,
+        'patientId': patientId,
+        'date': date,
+        'items': items.map((e) => e.toJson()).toList(),
+        'total': total,
+        'paid': paid,
+        'method': method,
+      };
+
+  factory Invoice.fromJson(Map<String, dynamic> j) => Invoice(
+        id: j['id'] as String,
+        patientId: j['patientId'] as String,
+        date: (j['date'] as String?) ?? '',
+        items: ((j['items'] as List?) ?? const [])
+            .whereType<Map<String, dynamic>>()
+            .map(InvoiceItem.fromJson)
+            .toList(),
+        total: (j['total'] as num?)?.toInt() ?? 0,
+        paid: (j['paid'] as num?)?.toInt() ?? 0,
+        method: (j['method'] as String?) ?? 'كاش',
+      );
 }
 
 class InventoryItem {
@@ -297,6 +406,22 @@ class InventoryItem {
   final int minQty;
 
   bool get isLow => qty <= minQty;
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'name': name,
+        'unit': unit,
+        'qty': qty,
+        'minQty': minQty,
+      };
+
+  factory InventoryItem.fromJson(Map<String, dynamic> j) => InventoryItem(
+        id: j['id'] as String,
+        name: j['name'] as String,
+        unit: (j['unit'] as String?) ?? 'علبة',
+        qty: (j['qty'] as num?)?.toInt() ?? 0,
+        minQty: (j['minQty'] as num?)?.toInt() ?? 1,
+      );
 }
 
 class ClinicNotification {
@@ -311,38 +436,96 @@ class ClinicNotification {
   final String text;
   final String timeAgo;
   bool read;
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'text': text,
+        'timeAgo': timeAgo,
+        'read': read,
+      };
+
+  factory ClinicNotification.fromJson(Map<String, dynamic> j) => ClinicNotification(
+        id: j['id'] as String,
+        text: (j['text'] as String?) ?? '',
+        timeAgo: (j['timeAgo'] as String?) ?? '',
+        read: (j['read'] as bool?) ?? false,
+      );
 }
 
 class ChatMessage {
   ChatMessage({
     required this.id,
+    required this.patientId,
     required this.fromPatient,
+    required this.senderName,
     required this.text,
     required this.time,
   });
 
   final String id;
+  final String patientId;
   final bool fromPatient;
+  final String senderName;
   final String text;
   final String time;
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'patientId': patientId,
+        'fromPatient': fromPatient,
+        'senderName': senderName,
+        'text': text,
+        'time': time,
+      };
+
+  factory ChatMessage.fromJson(Map<String, dynamic> j) => ChatMessage(
+        id: j['id'] as String,
+        patientId: (j['patientId'] as String?) ?? '',
+        fromPatient: (j['fromPatient'] as bool?) ?? true,
+        senderName: (j['senderName'] as String?) ?? '',
+        text: (j['text'] as String?) ?? '',
+        time: (j['time'] as String?) ?? '',
+      );
 }
 
-class LoyaltyOffer {
-  LoyaltyOffer({
+class BackupSnapshot {
+  BackupSnapshot({
     required this.id,
-    required this.title,
-    required this.description,
-    required this.costPoints,
-    required this.code,
-    this.redeemed = false,
+    required this.label,
+    required this.createdAt,
+    required this.patientsCount,
+    required this.appointmentsCount,
+    required this.invoicesCount,
+    required this.payloadJson,
   });
 
   final String id;
-  final String title;
-  final String description;
-  final int costPoints;
-  final String code;
-  bool redeemed;
+  final String label;
+  final String createdAt;
+  final int patientsCount;
+  final int appointmentsCount;
+  final int invoicesCount;
+  final String payloadJson;
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'label': label,
+        'createdAt': createdAt,
+        'patientsCount': patientsCount,
+        'appointmentsCount': appointmentsCount,
+        'invoicesCount': invoicesCount,
+        'payloadJson': payloadJson,
+      };
+
+  factory BackupSnapshot.fromJson(Map<String, dynamic> j) => BackupSnapshot(
+        id: j['id'] as String,
+        label: (j['label'] as String?) ?? 'نسخة احتياطية',
+        createdAt: (j['createdAt'] as String?) ?? '',
+        patientsCount: (j['patientsCount'] as num?)?.toInt() ?? 0,
+        appointmentsCount: (j['appointmentsCount'] as num?)?.toInt() ?? 0,
+        invoicesCount: (j['invoicesCount'] as num?)?.toInt() ?? 0,
+        payloadJson: (j['payloadJson'] as String?) ?? '{}',
+      );
 }
 
 class WeeklyRevenuePoint {

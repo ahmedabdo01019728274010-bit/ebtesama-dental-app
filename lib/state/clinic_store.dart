@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../models/clinic_models.dart';
 
 String formatIsoDate([int offsetDays = 0]) {
@@ -8,6 +9,13 @@ String formatIsoDate([int offsetDays = 0]) {
   final m = d.month.toString().padLeft(2, '0');
   final day = d.day.toString().padLeft(2, '0');
   return '$y-$m-$day';
+}
+
+String formatNowStamp() {
+  final now = DateTime.now();
+  final h = now.hour.toString().padLeft(2, '0');
+  final m = now.minute.toString().padLeft(2, '0');
+  return '${formatIsoDate()} $h:$m';
 }
 
 String formatMoney(int value) {
@@ -38,23 +46,40 @@ const List<String> kTimeSlots = [
   '8:30 م',
 ];
 
+const String _kStorageKey = 'abdelhafiz_dental_clinic_data_v1';
+const String _kBackupsKey = 'abdelhafiz_dental_clinic_backups_v1';
+
 class ClinicStore extends ChangeNotifier {
   ClinicStore() {
-    seed();
+    _initDefaults();
   }
 
-  final String clinicName = 'عيادة ابتسامة';
+  static const String defaultClinicName = 'عيادة الدكتور احمد عبدالحفيظ';
+  static const String defaultClinicAddress = 'ديرب نجم خلف مسجد النصر عمارات الحاج عرفه الدور الثاني';
+  static const String defaultStaffPassword = 'admin';
 
-  UserRole role = UserRole.patient;
+  bool initialized = false;
   bool darkMode = false;
+
+  // Clinic Info
+  String clinicName = defaultClinicName;
+  String clinicAddress = defaultClinicAddress;
+  String clinicPhone = '';
+  String clinicHours = 'يومياً من 10 ص إلى 10 م';
+
+  // Active Session (logged out by default -> opens LoginScreen)
+  UserRole? activeRole;
+  String? activeStaffId;
+  String? currentPatientId;
+
+  // UI state
   int tabIndex = 0;
-  String currentPatientId = 'p1';
-  String selectedDoctorPatientId = 'p1';
+  String? selectedDoctorPatientId;
   String apptFilter = 'upcoming';
   String patientSearch = '';
 
-  late List<Branch> branches;
-  late List<Doctor> doctors;
+  // Data (clean / empty by default — zero mock data!)
+  late List<StaffAccount> staff;
   late List<DentalService> services;
   late List<Patient> patients;
   late List<Appointment> appointments;
@@ -62,164 +87,278 @@ class ClinicStore extends ChangeNotifier {
   late List<InventoryItem> inventory;
   late List<ClinicNotification> notifications;
   late List<ChatMessage> messages;
-  late List<LoyaltyOffer> offers;
-  late List<WeeklyRevenuePoint> weeklyRevenue;
+  List<BackupSnapshot> backups = [];
 
-  void seed() {
-    branches = [
-      Branch(id: 'b1', name: 'فرع المعادي', address: 'شارع 9، بجوار محطة المعادي', hours: '10 ص – 10 م', phone: '01001234567'),
-      Branch(id: 'b2', name: 'فرع التجمع الخامس', address: 'الحي الأول، مول سيلفر ستار', hours: '11 ص – 11 م', phone: '01009876543'),
-      Branch(id: 'b3', name: 'فرع الشيخ زايد', address: 'ميدان جهينة، ميديكال بارك', hours: '10 ص – 9 م', phone: '01223344556'),
-    ];
-    doctors = [
-      Doctor(id: 'd1', name: 'د. أحمد الشريف', specialty: 'جراحة وزراعة الأسنان', rating: 4.9, reviews: 214, experience: '12 سنة', branchId: 'b1', available: true, nextSlot: 'اليوم 4:30 م', initials: 'أش'),
-      Doctor(id: 'd2', name: 'د. سارة منصور', specialty: 'تجميل وتبييض الأسنان', rating: 4.9, reviews: 186, experience: '9 سنوات', branchId: 'b2', available: true, nextSlot: 'اليوم 6:00 م', initials: 'سم'),
-      Doctor(id: 'd3', name: 'د. كريم حسن', specialty: 'تقويم الأسنان', rating: 4.8, reviews: 142, experience: '10 سنوات', branchId: 'b1', available: true, nextSlot: 'غداً 11:30 ص', initials: 'كح'),
-      Doctor(id: 'd4', name: 'د. نورهان علي', specialty: 'علاج العصب والأطفال', rating: 4.8, reviews: 163, experience: '8 سنوات', branchId: 'b3', available: false, nextSlot: 'بعد غد 2:00 م', initials: 'نع'),
-    ];
-    services = [
-      DentalService(id: 's1', name: 'كشف واستشارة شاملة', duration: '30 د', price: 300, category: 'عام'),
-      DentalService(id: 's2', name: 'تنظيف جير وتلميع', duration: '45 د', price: 750, category: 'وقائي'),
-      DentalService(id: 's3', name: 'حشو تجميلي كومبوزيت', duration: '45 د', price: 1100, category: 'علاجي'),
-      DentalService(id: 's4', name: 'علاج عصب بالروتاري', duration: '60 د', price: 2400, category: 'علاجي'),
-      DentalService(id: 's5', name: 'تبييض بالليزر (جلسة)', duration: '60 د', price: 3200, category: 'تجميل'),
-      DentalService(id: 's6', name: 'تاج زيركون ألماني', duration: '60 د', price: 4500, category: 'تركيبات'),
-      DentalService(id: 's7', name: 'زراعة سن تيتانيوم', duration: '90 د', price: 12000, category: 'جراحة'),
-      DentalService(id: 's8', name: 'متابعة تقويم شهري', duration: '30 د', price: 900, category: 'تقويم'),
-    ];
-    patients = [
-      Patient(
-        id: 'p1',
-        name: 'مريم عبد الله',
-        phone: '01015552233',
-        age: 29,
-        bloodType: 'O+',
-        allergies: ['البنسلين'],
-        conditions: ['لا توجد'],
-        points: 420,
-        lastVisit: formatIsoDate(-14),
-        teeth: {
-          16: ToothRecord(status: ToothStatus.filled, note: 'حشو تجميلي للسطح الطاحن', date: formatIsoDate(-90)),
-          11: ToothRecord(status: ToothStatus.crown, note: 'تاج زيركون درجة A1', date: formatIsoDate(-180)),
-          26: ToothRecord(status: ToothStatus.cavity, note: 'تسوس متوسط يحتاج حشو', date: formatIsoDate(-14)),
-          36: ToothRecord(status: ToothStatus.rootCanal, note: 'تم حشو العصب، متبقي التركيبة', date: formatIsoDate(-20)),
-          46: ToothRecord(status: ToothStatus.implant, note: 'غرسة تيتانيوم تلتئم بنجاح', date: formatIsoDate(-60)),
-          48: ToothRecord(status: ToothStatus.missing, note: 'خلع ضرس عقل مدفون', date: formatIsoDate(-300)),
-        },
-        prescriptions: [
-          Prescription(id: 'rx1', medication: 'أزيثرومايسين 500 مجم', dose: 'قرص واحد يومياً بعد الأكل', duration: '3 أيام', date: formatIsoDate(-14), doctorName: 'د. أحمد الشريف', note: 'بديل آمن لحساسية البنسلين'),
-          Prescription(id: 'rx2', medication: 'إيبوبروفين 400 مجم', dose: 'قرص كل 8 ساعات عند اللزوم', duration: '5 أيام', date: formatIsoDate(-14), doctorName: 'د. أحمد الشريف', note: 'بعد الأكل'),
-        ],
-        xrays: [
-          XrayReport(id: 'xr1', title: 'أشعة بانوراما كاملة', date: formatIsoDate(-30), doctorName: 'د. أحمد الشريف', note: 'ثبات ممتاز للغرسة في الضرس 46، وتسوس سطحي في 26.'),
-          XrayReport(id: 'xr2', title: 'أشعة سينية ضرس 36', date: formatIsoDate(-20), doctorName: 'د. نورهان علي', note: 'قنوات الجذور ممتلئة تماماً بدون التهاب.'),
-        ],
+  void _initDefaults() {
+    staff = [
+      StaffAccount(
+        id: 'd1',
+        name: 'د. أحمد عبد الحفيظ',
+        title: 'طبيب وجراح الفم والأسنان',
+        role: UserRole.doctor,
+        password: defaultStaffPassword,
+        initials: 'أع',
       ),
-      Patient(
-        id: 'p2',
-        name: 'عمر فتحي',
-        phone: '01124448899',
-        age: 36,
-        bloodType: 'A+',
-        allergies: ['لا توجد'],
-        conditions: ['ارتفاع ضغط بسيط'],
-        points: 180,
-        lastVisit: formatIsoDate(-7),
-        teeth: {
-          14: ToothRecord(status: ToothStatus.cavity, note: 'تسوس جانبي يحتاج حشو', date: formatIsoDate(-7)),
-          24: ToothRecord(status: ToothStatus.filled, note: 'حشو قديم سليم', date: formatIsoDate(-200)),
-          37: ToothRecord(status: ToothStatus.rootCanal, note: 'متابعة علاج عصب', date: formatIsoDate(-7)),
-        },
-        prescriptions: [
-          Prescription(id: 'rx3', medication: 'مضمضة كلورهيكسيدين 0.12%', dose: 'مرتين يومياً لمدة دقيقة', duration: '7 أيام', date: formatIsoDate(-7), doctorName: 'د. سارة منصور'),
-        ],
-        xrays: [
-          XrayReport(id: 'xr3', title: 'أشعة ذروية ضرس 37', date: formatIsoDate(-7), doctorName: 'د. نورهان علي', note: 'جاري استكمال تنظيف القنوات.'),
-        ],
+      StaffAccount(
+        id: 'd2',
+        name: 'د. أحمد السيد',
+        title: 'طبيب الفم والأسنان',
+        role: UserRole.doctor,
+        password: defaultStaffPassword,
+        initials: 'أس',
       ),
-      Patient(
-        id: 'p3',
-        name: 'سلمى حسام',
-        phone: '01277773311',
-        age: 23,
-        bloodType: 'B+',
-        allergies: ['لا توجد'],
-        conditions: ['لا توجد'],
-        points: 650,
-        lastVisit: formatIsoDate(-30),
-        teeth: {
-          12: ToothRecord(status: ToothStatus.crown, note: 'فينير تجميلي', date: formatIsoDate(-120)),
-          22: ToothRecord(status: ToothStatus.crown, note: 'فينير تجميلي', date: formatIsoDate(-120)),
-        },
-        prescriptions: [],
-        xrays: [],
+      StaffAccount(
+        id: 'nurse',
+        name: 'الممرض / الممرضة',
+        title: 'التمريض والاستقبال',
+        role: UserRole.nurse,
+        password: defaultStaffPassword,
+        initials: 'تم',
       ),
     ];
-    appointments = [
-      Appointment(id: 'a1', patientId: 'p1', doctorId: 'd2', serviceId: 's3', branchId: 'b1', date: formatIsoDate(1), time: '4:30 م', status: AppointmentStatus.confirmed, note: 'حشو تجميلي للضرس العلوي 26'),
-      Appointment(id: 'a2', patientId: 'p2', doctorId: 'd1', serviceId: 's4', branchId: 'b1', date: formatIsoDate(0), time: '2:00 م', status: AppointmentStatus.inChair, note: 'جلسة ثانية علاج عصب 37'),
-      Appointment(id: 'a3', patientId: 'p3', doctorId: 'd3', serviceId: 's8', branchId: 'b1', date: formatIsoDate(0), time: '3:00 م', status: AppointmentStatus.arrived, note: 'شد وتغيير مطاطات التقويم'),
-      Appointment(id: 'a4', patientId: 'p1', doctorId: 'd1', serviceId: 's2', branchId: 'b1', date: formatIsoDate(-14), time: '6:00 م', status: AppointmentStatus.completed, note: 'تنظيف جير دوري', remind: false),
-      Appointment(id: 'a5', patientId: 'p2', doctorId: 'd2', serviceId: 's5', branchId: 'b2', date: formatIsoDate(0), time: '6:00 م', status: AppointmentStatus.confirmed, note: 'جلسة تبييض ليزر'),
-      Appointment(id: 'a6', patientId: 'p3', doctorId: 'd2', serviceId: 's1', branchId: 'b2', date: formatIsoDate(2), time: '11:30 ص', status: AppointmentStatus.pending, note: 'استشارة ابتسامة هوليوود'),
-    ];
-    invoices = [
-      Invoice(id: 'INV-1041', patientId: 'p1', date: formatIsoDate(-14), items: [InvoiceItem(name: 'تنظيف جير وتلميع', price: 750), InvoiceItem(name: 'أشعة بانوراما', price: 250)], total: 1000, paid: 1000, method: 'إنستاباي'),
-      Invoice(id: 'INV-1042', patientId: 'p1', date: formatIsoDate(-20), items: [InvoiceItem(name: 'علاج عصب بالروتاري', price: 2400), InvoiceItem(name: 'تاج زيركون ألماني', price: 4500)], total: 6900, paid: 3900, method: 'فيزا'),
-      Invoice(id: 'INV-1043', patientId: 'p2', date: formatIsoDate(-7), items: [InvoiceItem(name: 'كشف واستشارة شاملة', price: 300), InvoiceItem(name: 'علاج عصب بالروتاري', price: 2400)], total: 2700, paid: 1200, method: 'كاش'),
-      Invoice(id: 'INV-1044', patientId: 'p3', date: formatIsoDate(0), items: [InvoiceItem(name: 'متابعة تقويم شهري', price: 900)], total: 900, paid: 900, method: 'فودافون كاش'),
-    ];
-    inventory = [
-      InventoryItem(id: 'i1', name: 'أمبولات بنج أرتيكائين', unit: 'علبة', qty: 6, minQty: 5),
-      InventoryItem(id: 'i2', name: 'سرنجات حشو كومبوزيت A2', unit: 'سرنجة', qty: 3, minQty: 6),
-      InventoryItem(id: 'i3', name: 'قفازات فحص نيتريل (M)', unit: 'علبة', qty: 14, minQty: 5),
-      InventoryItem(id: 'i4', name: 'أكياس تعقيم أوتوكلاف', unit: 'لفة', qty: 2, minQty: 4),
-      InventoryItem(id: 'i5', name: 'مادة طبعة سيليكون', unit: 'طقم', qty: 8, minQty: 3),
-    ];
-    notifications = [
-      ClinicNotification(id: 'n1', text: 'تذكير بموعدك غداً 4:30 م مع د. سارة منصور (فرع المعادي)', timeAgo: 'منذ ساعة'),
-      ClinicNotification(id: 'n2', text: 'تم إضافة الروشتة الطبية والأشعة الجديدة لملفك الطبي', timeAgo: 'منذ 3 ساعات'),
-      ClinicNotification(id: 'n3', text: 'تنبيه مخزون: سرنجات حشو كومبوزيت A2 أقل من الحد الأدنى', timeAgo: 'منذ 5 ساعات', read: true),
-    ];
-    messages = [
-      ChatMessage(id: 'm1', fromPatient: false, text: 'أهلاً بحضرتك في عيادة ابتسامة 😊 إزاي نقدر نساعدك النهاردة؟', time: '10:02 ص'),
-      ChatMessage(id: 'm2', fromPatient: true, text: 'مساء الخير، كنت عايزة أتأكد إن معاد بكرة الساعة 4:30 م مؤكد؟', time: '10:15 ص'),
-      ChatMessage(id: 'm3', fromPatient: false, text: 'أيوه يا أستاذة مريم، الموعد مؤكد مع د. سارة منصور في فرع المعادي. مستنيينك!', time: '10:17 ص'),
-    ];
-    offers = [
-      LoyaltyOffer(id: 'o1', title: 'خصم 20% على تنظيف الجير والتلميع', description: 'صالح في جميع الفروع لمدة 30 يوم', costPoints: 200, code: 'SMILE20'),
-      LoyaltyOffer(id: 'o2', title: 'كشف واستشارة مجانية لعائلتك', description: 'احصل على كشف مجاني لفرد من الأسرة', costPoints: 350, code: 'FAMFREE'),
-      LoyaltyOffer(id: 'o3', title: 'خصم 500 ج.م على تبييض الليزر', description: 'تبييض احترافي بأحدث جهاز ليزر', costPoints: 500, code: 'WHITE500'),
-    ];
-    weeklyRevenue = const [
-      WeeklyRevenuePoint('سبت', 8400),
-      WeeklyRevenuePoint('أحد', 6200),
-      WeeklyRevenuePoint('اثنين', 9800),
-      WeeklyRevenuePoint('ثلاثاء', 11500),
-      WeeklyRevenuePoint('أربعاء', 7900),
-      WeeklyRevenuePoint('خميس', 13200),
-      WeeklyRevenuePoint('جمعة', 5400),
-    ];
+    services = [];
+    patients = [];
+    appointments = [];
+    invoices = [];
+    inventory = [];
+    notifications = [];
+    messages = [];
   }
 
-  Patient get currentPatient => getPatient(currentPatientId);
-  Patient get selectedDoctorPatient => getPatient(selectedDoctorPatientId);
+  Future<void> loadFromStorage() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_kStorageKey);
+      if (raw != null && raw.isNotEmpty) {
+        _applyDataMap(jsonDecode(raw) as Map<String, dynamic>, keepStaffIfMissing: true);
+      }
+      final rawBackups = prefs.getString(_kBackupsKey);
+      if (rawBackups != null && rawBackups.isNotEmpty) {
+        final decoded = jsonDecode(rawBackups) as List<dynamic>;
+        backups = decoded
+            .whereType<Map<String, dynamic>>()
+            .map(BackupSnapshot.fromJson)
+            .toList();
+      }
+    } catch (_) {
+      // Fall back to clean defaults if storage is empty or corrupted.
+    }
+    initialized = true;
+    notifyListeners();
+  }
 
-  Patient getPatient(String id) => patients.firstWhere((p) => p.id == id, orElse: () => patients.first);
-  Doctor getDoctor(String id) => doctors.firstWhere((d) => d.id == id, orElse: () => doctors.first);
-  DentalService getService(String id) => services.firstWhere((s) => s.id == id, orElse: () => services.first);
-  Branch getBranch(String id) => branches.firstWhere((b) => b.id == id, orElse: () => branches.first);
+  Future<void> _persist() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_kStorageKey, jsonEncode(_toDataMap()));
+    } catch (_) {}
+  }
 
-  int get unreadNotificationsCount => notifications.where((n) => !n.read).length;
+  Future<void> _persistBackups() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(
+        _kBackupsKey,
+        jsonEncode(backups.map((b) => b.toJson()).toList()),
+      );
+    } catch (_) {}
+  }
 
-  void switchRole(UserRole next) {
-    role = next;
+  Map<String, dynamic> _toDataMap() => {
+        'clinicName': clinicName,
+        'clinicAddress': clinicAddress,
+        'clinicPhone': clinicPhone,
+        'clinicHours': clinicHours,
+        'darkMode': darkMode,
+        'staff': staff.map((e) => e.toJson()).toList(),
+        'services': services.map((e) => e.toJson()).toList(),
+        'patients': patients.map((e) => e.toJson()).toList(),
+        'appointments': appointments.map((e) => e.toJson()).toList(),
+        'invoices': invoices.map((e) => e.toJson()).toList(),
+        'inventory': inventory.map((e) => e.toJson()).toList(),
+        'notifications': notifications.map((e) => e.toJson()).toList(),
+        'messages': messages.map((e) => e.toJson()).toList(),
+      };
+
+  void _applyDataMap(Map<String, dynamic> j, {bool keepStaffIfMissing = false}) {
+    clinicName = (j['clinicName'] as String?) ?? defaultClinicName;
+    clinicAddress = (j['clinicAddress'] as String?) ?? defaultClinicAddress;
+    clinicPhone = (j['clinicPhone'] as String?) ?? '';
+    clinicHours = (j['clinicHours'] as String?) ?? 'يومياً من 10 ص إلى 10 م';
+    darkMode = (j['darkMode'] as bool?) ?? false;
+
+    final rawStaff = j['staff'];
+    if (rawStaff is List && rawStaff.isNotEmpty) {
+      staff = rawStaff.whereType<Map<String, dynamic>>().map(StaffAccount.fromJson).toList();
+    } else if (!keepStaffIfMissing) {
+      _initDefaults();
+    }
+
+    services = ((j['services'] as List?) ?? const [])
+        .whereType<Map<String, dynamic>>()
+        .map(DentalService.fromJson)
+        .toList();
+    patients = ((j['patients'] as List?) ?? const [])
+        .whereType<Map<String, dynamic>>()
+        .map(Patient.fromJson)
+        .toList();
+    appointments = ((j['appointments'] as List?) ?? const [])
+        .whereType<Map<String, dynamic>>()
+        .map(Appointment.fromJson)
+        .toList();
+    invoices = ((j['invoices'] as List?) ?? const [])
+        .whereType<Map<String, dynamic>>()
+        .map(Invoice.fromJson)
+        .toList();
+    inventory = ((j['inventory'] as List?) ?? const [])
+        .whereType<Map<String, dynamic>>()
+        .map(InventoryItem.fromJson)
+        .toList();
+    notifications = ((j['notifications'] as List?) ?? const [])
+        .whereType<Map<String, dynamic>>()
+        .map(ClinicNotification.fromJson)
+        .toList();
+    messages = ((j['messages'] as List?) ?? const [])
+        .whereType<Map<String, dynamic>>()
+        .map(ChatMessage.fromJson)
+        .toList();
+
+    if (selectedDoctorPatientId != null && !patients.any((p) => p.id == selectedDoctorPatientId)) {
+      selectedDoctorPatientId = patients.isNotEmpty ? patients.first.id : null;
+    } else if (selectedDoctorPatientId == null && patients.isNotEmpty) {
+      selectedDoctorPatientId = patients.first.id;
+    }
+  }
+
+  // ==================== AUTH & RBAC ====================
+
+  bool get isLoggedIn => activeRole != null;
+  bool get isPatient => activeRole == UserRole.patient;
+  bool get isDoctor => activeRole == UserRole.doctor;
+  bool get isNurse => activeRole == UserRole.nurse;
+  bool get isStaff => isDoctor || isNurse;
+
+  bool get canEditMedical => isDoctor;
+  bool get canViewFinance => isDoctor;
+  bool get canManageClinic => isDoctor;
+
+  StaffAccount? get activeStaff {
+    if (activeStaffId == null) return null;
+    return staff.cast<StaffAccount?>().firstWhere(
+          (s) => s?.id == activeStaffId,
+          orElse: () => null,
+        );
+  }
+
+  List<StaffAccount> get doctors => staff.where((s) => s.role == UserRole.doctor).toList();
+
+  Patient? get currentPatient {
+    if (currentPatientId == null) return null;
+    return patients.cast<Patient?>().firstWhere(
+          (p) => p?.id == currentPatientId,
+          orElse: () => null,
+        );
+  }
+
+  Patient? get selectedDoctorPatient {
+    if (patients.isEmpty) return null;
+    return patients.firstWhere(
+      (p) => p.id == selectedDoctorPatientId,
+      orElse: () => patients.first,
+    );
+  }
+
+  Patient? findPatientById(String id) => patients.cast<Patient?>().firstWhere(
+        (p) => p?.id == id,
+        orElse: () => null,
+      );
+
+  StaffAccount getDoctorById(String id) => doctors.firstWhere(
+        (d) => d.id == id,
+        orElse: () => doctors.first,
+      );
+
+  bool loginAsStaff(String staffId, String password) {
+    final account = staff.cast<StaffAccount?>().firstWhere(
+          (s) => s?.id == staffId,
+          orElse: () => null,
+        );
+    if (account == null) return false;
+    if (account.password != password.trim()) return false;
+    activeRole = account.role;
+    activeStaffId = account.id;
+    currentPatientId = null;
+    tabIndex = 0;
+    if (selectedDoctorPatientId == null && patients.isNotEmpty) {
+      selectedDoctorPatientId = patients.first.id;
+    }
+    notifyListeners();
+    return true;
+  }
+
+  void loginAsPatient({required String name, required String phone}) {
+    final cleanPhone = phone.trim();
+    final cleanName = name.trim();
+    final existing = patients.cast<Patient?>().firstWhere(
+          (p) => p?.phone == cleanPhone,
+          orElse: () => null,
+        );
+    if (existing != null) {
+      if (cleanName.isNotEmpty && existing.name.isEmpty) {
+        existing.name = cleanName;
+      }
+      currentPatientId = existing.id;
+    } else {
+      final id = 'p${DateTime.now().millisecondsSinceEpoch}';
+      patients.add(
+        Patient(
+          id: id,
+          name: cleanName,
+          phone: cleanPhone,
+          age: 0,
+          bloodType: 'غير محدد',
+          allergies: ['لا توجد'],
+          conditions: ['لا توجد'],
+          points: 0,
+          lastVisit: '',
+          teeth: {},
+          prescriptions: [],
+          xrays: [],
+        ),
+      );
+      currentPatientId = id;
+      selectedDoctorPatientId ??= id;
+      _persist();
+    }
+    activeRole = UserRole.patient;
+    activeStaffId = null;
     tabIndex = 0;
     notifyListeners();
   }
 
-  void toggleRole() {
-    switchRole(role == UserRole.patient ? UserRole.doctor : UserRole.patient);
+  void logout() {
+    activeRole = null;
+    activeStaffId = null;
+    currentPatientId = null;
+    tabIndex = 0;
+    notifyListeners();
+  }
+
+  void updateStaffPassword(String staffId, String newPassword) {
+    if (!canManageClinic) return;
+    final clean = newPassword.trim();
+    if (clean.isEmpty) return;
+    final acc = staff.firstWhere((s) => s.id == staffId);
+    acc.password = clean;
+    _persist();
+    notifyListeners();
+  }
+
+  // ==================== UI HELPERS ====================
+
+  int get unreadNotificationsCount {
+    if (isPatient) return 0;
+    return notifications.where((n) => !n.read).length;
   }
 
   void setTab(int idx) {
@@ -229,16 +368,12 @@ class ClinicStore extends ChangeNotifier {
 
   void toggleDarkMode() {
     darkMode = !darkMode;
+    _persist();
     notifyListeners();
   }
 
   void setApptFilter(String filter) {
     apptFilter = filter;
-    notifyListeners();
-  }
-
-  void setCurrentPatient(String id) {
-    currentPatientId = id;
     notifyListeners();
   }
 
@@ -252,40 +387,51 @@ class ClinicStore extends ChangeNotifier {
     notifyListeners();
   }
 
+  void updateClinicInfo({String? phone, String? hours}) {
+    if (!canManageClinic) return;
+    if (phone != null) clinicPhone = phone.trim();
+    if (hours != null && hours.trim().isNotEmpty) clinicHours = hours.trim();
+    _persist();
+    notifyListeners();
+  }
+
+  // ==================== APPOINTMENTS ====================
+
   void bookAppointment({
     required String patientId,
-    required String branchId,
-    required String serviceId,
     required String doctorId,
+    required String serviceName,
+    required int price,
     required String date,
     required String time,
     String note = '',
   }) {
-    final status = role == UserRole.doctor ? AppointmentStatus.confirmed : AppointmentStatus.pending;
+    final status = isStaff ? AppointmentStatus.confirmed : AppointmentStatus.pending;
     appointments.insert(
       0,
       Appointment(
         id: 'a${DateTime.now().millisecondsSinceEpoch}',
         patientId: patientId,
         doctorId: doctorId,
-        serviceId: serviceId,
-        branchId: branchId,
+        serviceName: serviceName.trim().isEmpty ? 'كشف عام' : serviceName.trim(),
+        price: price,
         date: date,
         time: time,
         status: status,
-        note: note,
+        note: note.trim(),
       ),
     );
-    final p = getPatient(patientId);
-    final s = getService(serviceId);
+    final p = findPatientById(patientId);
+    final d = getDoctorById(doctorId);
     notifications.insert(
       0,
       ClinicNotification(
         id: 'n${DateTime.now().millisecondsSinceEpoch}',
-        text: 'تم تسجيل حجز ${p.name} (${s.name}) بتاريخ $date الساعة $time',
-        timeAgo: 'الآن',
+        text: 'حجز جديد: ${p?.name ?? 'مريض'} مع ${d.name} ($serviceName) بتاريخ $date - $time',
+        timeAgo: formatNowStamp(),
       ),
     );
+    _persist();
     notifyListeners();
   }
 
@@ -293,12 +439,14 @@ class ClinicStore extends ChangeNotifier {
     final a = appointments.firstWhere((e) => e.id == id);
     a.date = date;
     a.time = time;
+    _persist();
     notifyListeners();
   }
 
   void toggleAppointmentReminder(String id) {
     final a = appointments.firstWhere((e) => e.id == id);
     a.remind = !a.remind;
+    _persist();
     notifyListeners();
   }
 
@@ -306,15 +454,22 @@ class ClinicStore extends ChangeNotifier {
     final a = appointments.firstWhere((e) => e.id == id);
     a.status = status;
     if (status == AppointmentStatus.completed) {
-      final p = getPatient(a.patientId);
-      p.points += 50;
-      p.lastVisit = formatIsoDate();
+      final p = findPatientById(a.patientId);
+      if (p != null) {
+        p.points += 10;
+        p.lastVisit = formatIsoDate();
+      }
     }
+    _persist();
     notifyListeners();
   }
 
+  // ==================== PATIENTS & MEDICAL ====================
+
   void updateTooth(String patientId, int toothNumber, ToothStatus status, String note) {
-    final p = getPatient(patientId);
+    if (!canEditMedical) return;
+    final p = findPatientById(patientId);
+    if (p == null) return;
     if (status == ToothStatus.healthy && note.trim().isEmpty) {
       p.teeth.remove(toothNumber);
     } else {
@@ -324,6 +479,7 @@ class ClinicStore extends ChangeNotifier {
         date: formatIsoDate(),
       );
     }
+    _persist();
     notifyListeners();
   }
 
@@ -333,6 +489,7 @@ class ClinicStore extends ChangeNotifier {
     required int age,
     required String bloodType,
     String allergy = '',
+    String condition = '',
   }) {
     final id = 'p${DateTime.now().millisecondsSinceEpoch}';
     patients.add(
@@ -343,8 +500,8 @@ class ClinicStore extends ChangeNotifier {
         age: age,
         bloodType: bloodType,
         allergies: [allergy.trim().isEmpty ? 'لا توجد' : allergy.trim()],
-        conditions: ['لا توجد'],
-        points: 100,
+        conditions: [condition.trim().isEmpty ? 'لا توجد' : condition.trim()],
+        points: 0,
         lastVisit: formatIsoDate(),
         teeth: {},
         prescriptions: [],
@@ -352,6 +509,7 @@ class ClinicStore extends ChangeNotifier {
       ),
     );
     selectedDoctorPatientId = id;
+    _persist();
     notifyListeners();
   }
 
@@ -362,7 +520,10 @@ class ClinicStore extends ChangeNotifier {
     required String duration,
     String note = '',
   }) {
-    final p = getPatient(patientId);
+    if (!canEditMedical) return;
+    final p = findPatientById(patientId);
+    if (p == null) return;
+    final docName = activeStaff?.name ?? doctors.first.name;
     p.prescriptions.insert(
       0,
       Prescription(
@@ -372,46 +533,79 @@ class ClinicStore extends ChangeNotifier {
         duration: duration.trim(),
         note: note.trim(),
         date: formatIsoDate(),
-        doctorName: doctors.first.name,
+        doctorName: docName,
       ),
     );
+    _persist();
     notifyListeners();
   }
 
+  // ==================== FINANCE & INVENTORY ====================
+
   void addInvoice({
     required String patientId,
-    required String serviceId,
+    required String itemName,
+    required int total,
     required int paid,
     required String method,
   }) {
-    final s = getService(serviceId);
-    final safePaid = paid.clamp(0, s.price);
+    if (!canViewFinance) return;
+    final safeTotal = total < 0 ? 0 : total;
+    final safePaid = paid.clamp(0, safeTotal);
     invoices.add(
       Invoice(
-        id: 'INV-${1045 + invoices.length}',
+        id: 'INV-${1001 + invoices.length}',
         patientId: patientId,
         date: formatIsoDate(),
-        items: [InvoiceItem(name: s.name, price: s.price)],
-        total: s.price,
+        items: [InvoiceItem(name: itemName.trim().isEmpty ? 'كشف وعلاج' : itemName.trim(), price: safeTotal)],
+        total: safeTotal,
         paid: safePaid,
         method: method,
       ),
     );
+    _persist();
     notifyListeners();
   }
 
   void payInvoice(String invoiceId, int amount, String method) {
+    if (!canViewFinance) return;
     final inv = invoices.firstWhere((i) => i.id == invoiceId);
     final add = amount.clamp(0, inv.remaining);
     inv.paid += add;
     inv.method = method;
+    _persist();
     notifyListeners();
+  }
+
+  List<WeeklyRevenuePoint> computeWeeklyRevenue() {
+    const dayNames = ['اثنين', 'ثلاثاء', 'أربعاء', 'خميس', 'جمعة', 'سبت', 'أحد'];
+    final points = <WeeklyRevenuePoint>[];
+    for (int offset = -6; offset <= 0; offset++) {
+      final d = DateTime.now().add(Duration(days: offset));
+      final iso = formatIsoDate(offset);
+      final sum = invoices
+          .where((inv) => inv.date == iso)
+          .fold<int>(0, (s, inv) => s + inv.paid);
+      points.add(WeeklyRevenuePoint(dayNames[d.weekday - 1], sum));
+    }
+    return points;
   }
 
   void adjustStock(String id, int delta) {
     final item = inventory.firstWhere((i) => i.id == id);
     final next = item.qty + delta;
     item.qty = next < 0 ? 0 : next;
+    if (item.isLow && delta < 0) {
+      notifications.insert(
+        0,
+        ClinicNotification(
+          id: 'n${DateTime.now().millisecondsSinceEpoch}',
+          text: 'تنبيه مخزون: ${item.name} وصل إلى ${item.qty} ${item.unit}',
+          timeAgo: formatNowStamp(),
+        ),
+      );
+    }
+    _persist();
     notifyListeners();
   }
 
@@ -425,36 +619,76 @@ class ClinicStore extends ChangeNotifier {
       InventoryItem(
         id: 'i${DateTime.now().millisecondsSinceEpoch}',
         name: name.trim(),
-        unit: unit.trim(),
+        unit: unit.trim().isEmpty ? 'علبة' : unit.trim(),
         qty: qty < 0 ? 0 : qty,
         minQty: minQty < 1 ? 1 : minQty,
       ),
     );
+    _persist();
     notifyListeners();
   }
 
+  // ==================== CLINIC SERVICES & STAFF ====================
+
   void toggleDoctorAvailability(String id) {
-    final d = getDoctor(id);
+    if (!canManageClinic) return;
+    final d = staff.firstWhere((s) => s.id == id);
     d.available = !d.available;
+    _persist();
+    notifyListeners();
+  }
+
+  void addService({
+    required String name,
+    required int price,
+    String duration = '30 د',
+    String category = 'عام',
+  }) {
+    if (!canManageClinic) return;
+    services.add(
+      DentalService(
+        id: 's${DateTime.now().millisecondsSinceEpoch}',
+        name: name.trim(),
+        price: price < 0 ? 0 : price,
+        duration: duration.trim().isEmpty ? '30 د' : duration.trim(),
+        category: category.trim().isEmpty ? 'عام' : category.trim(),
+      ),
+    );
+    _persist();
     notifyListeners();
   }
 
   void updateServicePrice(String id, int newPrice) {
-    final s = getService(id);
+    if (!canManageClinic) return;
+    final s = services.firstWhere((e) => e.id == id);
     if (newPrice >= 0) {
       s.price = newPrice;
+      _persist();
       notifyListeners();
     }
+  }
+
+  void deleteService(String id) {
+    if (!canManageClinic) return;
+    services.removeWhere((e) => e.id == id);
+    _persist();
+    notifyListeners();
   }
 
   void markAllNotificationsRead() {
     for (final n in notifications) {
       n.read = true;
     }
+    _persist();
     notifyListeners();
   }
 
-  void sendMessage(String text) {
+  // ==================== CHAT ====================
+
+  List<ChatMessage> messagesForPatient(String patientId) =>
+      messages.where((m) => m.patientId == patientId).toList();
+
+  void sendMessage({required String patientId, required String text}) {
     final clean = text.trim();
     if (clean.isEmpty) return;
     final now = TimeOfDay.now();
@@ -462,31 +696,111 @@ class ClinicStore extends ChangeNotifier {
     final h = now.hourOfPeriod == 0 ? 12 : now.hourOfPeriod;
     final m = now.minute.toString().padLeft(2, '0');
     final stamp = '$h:$m $period';
+    final fromPatient = isPatient;
+    final senderName = fromPatient
+        ? (findPatientById(patientId)?.name ?? 'مريض')
+        : (activeStaff?.name ?? 'العيادة');
 
-    messages.add(ChatMessage(id: 'm${DateTime.now().millisecondsSinceEpoch}', fromPatient: true, text: clean, time: stamp));
-    messages.add(ChatMessage(id: 'm${DateTime.now().millisecondsSinceEpoch + 1}', fromPatient: false, text: 'وصلتنا رسالتك يا فندم، فريق الاستقبال هيرد عليك حالاً أو تقدر تحجز مباشرة من التطبيق.', time: stamp));
+    messages.add(
+      ChatMessage(
+        id: 'm${DateTime.now().millisecondsSinceEpoch}',
+        patientId: patientId,
+        fromPatient: fromPatient,
+        senderName: senderName,
+        text: clean,
+        time: stamp,
+      ),
+    );
+    if (fromPatient) {
+      notifications.insert(
+        0,
+        ClinicNotification(
+          id: 'n${DateTime.now().millisecondsSinceEpoch}',
+          text: 'رسالة جديدة من $senderName: $clean',
+          timeAgo: stamp,
+        ),
+      );
+    }
+    _persist();
     notifyListeners();
   }
 
-  bool redeemOffer(String offerId) {
-    final p = currentPatient;
-    final offer = offers.firstWhere((o) => o.id == offerId);
-    if (offer.redeemed || p.points < offer.costPoints) return false;
-    p.points -= offer.costPoints;
-    offer.redeemed = true;
-    notifyListeners();
-    return true;
-  }
+  // ==================== BACKUP & RESTORE ====================
 
   String exportBackupJson() {
     return const JsonEncoder.withIndent('  ').convert({
-      'clinicName': clinicName,
-      'exportedAt': formatIsoDate(),
-      'patients': patients.map((e) => e.toJson()).toList(),
-      'appointments': appointments.map((e) => e.toJson()).toList(),
-      'invoices': invoices.map((e) => e.toJson()).toList(),
-      'services': services.map((e) => e.toJson()).toList(),
-      'doctors': doctors.map((e) => e.toJson()).toList(),
+      'app': 'abdelhafiz_dental_clinic',
+      'exportedAt': formatNowStamp(),
+      'data': _toDataMap(),
     });
+  }
+
+  Future<BackupSnapshot> createBackupSnapshot([String? label]) async {
+    final jsonStr = exportBackupJson();
+    final snap = BackupSnapshot(
+      id: 'bk${DateTime.now().millisecondsSinceEpoch}',
+      label: (label != null && label.trim().isNotEmpty)
+          ? label.trim()
+          : 'نسخة احتياطية ${formatNowStamp()}',
+      createdAt: formatNowStamp(),
+      patientsCount: patients.length,
+      appointmentsCount: appointments.length,
+      invoicesCount: invoices.length,
+      payloadJson: jsonStr,
+    );
+    backups.insert(0, snap);
+    if (backups.length > 10) {
+      backups = backups.take(10).toList();
+    }
+    await _persistBackups();
+    notifyListeners();
+    return snap;
+  }
+
+  bool restoreFromSnapshot(String snapshotId) {
+    final snap = backups.cast<BackupSnapshot?>().firstWhere(
+          (b) => b?.id == snapshotId,
+          orElse: () => null,
+        );
+    if (snap == null) return false;
+    return importBackupJson(snap.payloadJson);
+  }
+
+  Future<void> deleteSnapshot(String snapshotId) async {
+    backups.removeWhere((b) => b.id == snapshotId);
+    await _persistBackups();
+    notifyListeners();
+  }
+
+  bool importBackupJson(String jsonText) {
+    try {
+      final decoded = jsonDecode(jsonText) as Map<String, dynamic>;
+      final dataMap = decoded.containsKey('data') && decoded['data'] is Map<String, dynamic>
+          ? decoded['data'] as Map<String, dynamic>
+          : decoded;
+      _applyDataMap(dataMap, keepStaffIfMissing: true);
+      _persist();
+      notifyListeners();
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<void> clearAllRecords() async {
+    if (!canManageClinic) return;
+    // Save a safety snapshot automatically before clearing!
+    if (patients.isNotEmpty || appointments.isNotEmpty || invoices.isNotEmpty) {
+      await createBackupSnapshot('نسخة تلقائية قبل المسح');
+    }
+    patients = [];
+    appointments = [];
+    invoices = [];
+    inventory = [];
+    notifications = [];
+    messages = [];
+    selectedDoctorPatientId = null;
+    await _persist();
+    notifyListeners();
   }
 }

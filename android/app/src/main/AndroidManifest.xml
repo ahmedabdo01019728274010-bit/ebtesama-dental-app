@@ -1,6 +1,6 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <application
-        android:label="عيادة ابتسامة"
+        android:label="عيادة د. أحمد عبدالحفيظ"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
         <activity

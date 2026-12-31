@@ -1,26 +1,39 @@
 import 'package:material_ui/material_ui.dart';
 import 'screens/home_shell.dart';
+import 'screens/login_screen.dart';
 import 'state/clinic_store.dart';
 import 'theme/app_theme.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
-  runApp(const EbtesamaDentalApp());
+  runApp(const AbdelhafizDentalApp());
 }
 
-class EbtesamaDentalApp extends StatefulWidget {
-  const EbtesamaDentalApp({super.key});
+class AbdelhafizDentalApp extends StatefulWidget {
+  const AbdelhafizDentalApp({super.key, this.initialStore});
+  final ClinicStore? initialStore;
 
   @override
-  State<EbtesamaDentalApp> createState() => _EbtesamaDentalAppState();
+  State<AbdelhafizDentalApp> createState() => _AbdelhafizDentalAppState();
 }
 
-class _EbtesamaDentalAppState extends State<EbtesamaDentalApp> {
-  final ClinicStore _store = ClinicStore();
+class _AbdelhafizDentalAppState extends State<AbdelhafizDentalApp> {
+  late final ClinicStore _store;
+  late final bool _ownsStore;
+
+  @override
+  void initState() {
+    super.initState();
+    _ownsStore = widget.initialStore == null;
+    _store = widget.initialStore ?? ClinicStore();
+    if (!_store.initialized) {
+      _store.loadFromStorage();
+    }
+  }
 
   @override
   void dispose() {
-    _store.dispose();
+    if (_ownsStore) _store.dispose();
     super.dispose();
   }
 
@@ -30,7 +43,7 @@ class _EbtesamaDentalAppState extends State<EbtesamaDentalApp> {
       animation: _store,
       builder: (context, _) {
         return MaterialApp(
-          title: 'عيادة ابتسامة',
+          title: ClinicStore.defaultClinicName,
           debugShowCheckedModeBanner: false,
           themeMode: _store.darkMode ? ThemeMode.dark : ThemeMode.light,
           theme: AppTheme.light(),
@@ -41,7 +54,13 @@ class _EbtesamaDentalAppState extends State<EbtesamaDentalApp> {
               child: child ?? const SizedBox.shrink(),
             );
           },
-          home: HomeShell(store: _store),
+          home: !_store.initialized
+              ? const Scaffold(
+                  body: Center(child: CircularProgressIndicator()),
+                )
+              : (_store.isLoggedIn
+                  ? HomeShell(store: _store)
+                  : LoginScreen(store: _store)),
         );
       },
     );

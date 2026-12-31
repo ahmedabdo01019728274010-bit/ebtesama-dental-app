@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import '../models/clinic_models.dart';
 import '../state/clinic_store.dart';
@@ -12,6 +13,8 @@ class PatientHomeTab extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = store.currentPatient;
+    if (p == null) return const SizedBox.shrink();
+
     final upcoming = store.appointments
         .where((a) =>
             a.patientId == p.id &&
@@ -29,9 +32,7 @@ class PatientHomeTab extends StatelessWidget {
       children: [
         if (nextAppt != null) ...[
           () {
-            final doc = store.getDoctor(nextAppt.doctorId);
-            final svc = store.getService(nextAppt.serviceId);
-            final br = store.getBranch(nextAppt.branchId);
+            final doc = store.getDoctorById(nextAppt.doctorId);
             return Container(
               padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(
@@ -49,7 +50,7 @@ class PatientHomeTab extends StatelessWidget {
                         children: [
                           Text('موعدك القادم', style: TextStyle(color: theme.colorScheme.onPrimary.withValues(alpha: 0.85), fontSize: 12)),
                           const SizedBox(height: 2),
-                          Text(svc.name, style: TextStyle(color: theme.colorScheme.onPrimary, fontSize: 16, fontWeight: FontWeight.w800)),
+                          Text(nextAppt.serviceName, style: TextStyle(color: theme.colorScheme.onPrimary, fontSize: 16, fontWeight: FontWeight.w800)),
                         ],
                       ),
                       Container(
@@ -76,7 +77,7 @@ class PatientHomeTab extends StatelessWidget {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(doc.name, style: TextStyle(color: theme.colorScheme.onPrimary, fontWeight: FontWeight.w700)),
-                            Text('${nextAppt.date} • ${nextAppt.time} • ${br.name}', style: TextStyle(color: theme.colorScheme.onPrimary.withValues(alpha: 0.9), fontSize: 12)),
+                            Text('${nextAppt.date} • ${nextAppt.time}', style: TextStyle(color: theme.colorScheme.onPrimary.withValues(alpha: 0.9), fontSize: 12)),
                           ],
                         ),
                       ),
@@ -103,7 +104,7 @@ class PatientHomeTab extends StatelessWidget {
                             foregroundColor: theme.colorScheme.onSurface,
                           ),
                           onPressed: () => store.setTab(1),
-                          child: const Text('كل المواعيد'),
+                          child: const Text('كل مواعيدي'),
                         ),
                       ),
                     ],
@@ -120,7 +121,7 @@ class PatientHomeTab extends StatelessWidget {
                 children: [
                   const Text('مفيش مواعيد قادمة حالياً', style: TextStyle(fontWeight: FontWeight.w800)),
                   const SizedBox(height: 4),
-                  Text('احجز كشفك الدوري في أقل من دقيقة', style: TextStyle(color: theme.colorScheme.onSurfaceVariant, fontSize: 12.5)),
+                  Text('احجز موعدك الآن في ${store.clinicName}', textAlign: TextAlign.center, style: TextStyle(color: theme.colorScheme.onSurfaceVariant, fontSize: 12.5)),
                   const SizedBox(height: 12),
                   FilledButton(
                     onPressed: () => openBookingSheet(context, store),
@@ -132,140 +133,53 @@ class PatientHomeTab extends StatelessWidget {
           ),
         const SizedBox(height: 16),
 
-        // Quick Actions
         Row(
           children: [
             _QuickAction(icon: Icons.calendar_month, label: 'احجز', color: AppTheme.primaryTeal, onTap: () => openBookingSheet(context, store)),
             const SizedBox(width: 8),
-            _QuickAction(icon: Icons.medical_information_outlined, label: 'الأسنان', color: AppTheme.infoBlue, onTap: () => store.setTab(2)),
+            _QuickAction(icon: Icons.medical_information_outlined, label: 'أسناني', color: AppTheme.infoBlue, onTap: () => store.setTab(2)),
             const SizedBox(width: 8),
-            _QuickAction(icon: Icons.chat_bubble_outline, label: 'استشارة', color: AppTheme.successGreen, onTap: () => openChatSheet(context, store)),
+            _QuickAction(icon: Icons.chat_bubble_outline, label: 'تواصل', color: AppTheme.successGreen, onTap: () => openChatSheet(context, store, p.id)),
             const SizedBox(width: 8),
             _QuickAction(icon: Icons.emergency_outlined, label: 'طوارئ', color: AppTheme.errorRed, onTap: () => openEmergencySheet(context, store)),
           ],
         ),
-        const SizedBox(height: 14),
-
-        // Loyalty Card
-        Card(
-          child: ListTile(
-            onTap: () => openOffersSheet(context, store),
-            leading: Container(
-              width: 42,
-              height: 42,
-              decoration: BoxDecoration(
-                color: AppTheme.warningAmber.withValues(alpha: 0.14),
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: const Icon(Icons.card_giftcard, color: AppTheme.warningAmber),
-            ),
-            title: Text('معاك ${p.points} نقطة ولاء', style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800)),
-            subtitle: const Text('استبدلها بخصومات تصل لـ 500 ج.م', style: TextStyle(fontSize: 12)),
-            trailing: Text('العروض', style: TextStyle(color: theme.colorScheme.primary, fontWeight: FontWeight.w700)),
-          ),
-        ),
         const SizedBox(height: 18),
 
-        // Doctors Horizontal List
-        SectionHeader(
-          title: 'أطباء العيادة',
-          trailing: Text('${store.doctors.length} أطباء', style: TextStyle(fontSize: 12, color: theme.colorScheme.onSurfaceVariant)),
-        ),
+        // Doctors
+        const SectionHeader(title: 'أطباء العيادة'),
         const SizedBox(height: 10),
-        SizedBox(
-          height: 158,
-          child: ListView.separated(
-            scrollDirection: Axis.horizontal,
-            itemCount: store.doctors.length,
-            separatorBuilder: (_, _) => const SizedBox(width: 10),
-            itemBuilder: (_, idx) {
-              final d = store.doctors[idx];
-              return SizedBox(
-                width: 220,
-                child: Card(
-                  child: Padding(
-                    padding: const EdgeInsets.all(12),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            CircleAvatar(child: Text(d.initials, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13))),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(d.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13)),
-                                  Text(d.specialty, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11.5, color: theme.colorScheme.onSurfaceVariant)),
-                                ],
-                              ),
-                            ),
-                          ],
-                        ),
-                        const Spacer(),
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Row(
-                              children: [
-                                const Icon(Icons.star, size: 15, color: AppTheme.warningAmber),
-                                const SizedBox(width: 3),
-                                Text('${d.rating}', style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 12)),
-                              ],
-                            ),
-                            Text(
-                              d.available ? 'متاح اليوم' : 'إجازة',
-                              style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: d.available ? AppTheme.successGreen : theme.colorScheme.onSurfaceVariant),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 8),
-                        SizedBox(
-                          width: double.infinity,
-                          child: FilledButton.tonal(
-                            onPressed: () => openBookingSheet(context, store, preDoctorId: d.id),
-                            child: Text('احجز • ${d.nextSlot}', style: const TextStyle(fontSize: 12)),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              );
-            },
-          ),
-        ),
-        const SizedBox(height: 18),
-
-        // Services & Prices
-        const SectionHeader(title: 'الخدمات والأسعار'),
-        const SizedBox(height: 10),
-        ...store.services.take(6).map((s) => Padding(
-              padding: const EdgeInsets.only(bottom: 8),
+        ...store.doctors.map((d) => Padding(
+              padding: const EdgeInsets.only(bottom: 10),
               child: Card(
                 child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                  padding: const EdgeInsets.all(14),
                   child: Row(
                     children: [
+                      CircleAvatar(
+                        radius: 24,
+                        backgroundColor: theme.colorScheme.primary.withValues(alpha: 0.14),
+                        foregroundColor: theme.colorScheme.primary,
+                        child: Text(d.initials, style: const TextStyle(fontWeight: FontWeight.w800)),
+                      ),
+                      const SizedBox(width: 12),
                       Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text(s.name, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
-                            Text('${s.category} • ${s.duration}', style: TextStyle(fontSize: 11.5, color: theme.colorScheme.onSurfaceVariant)),
+                            Text(d.name, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14)),
+                            Text(d.title, style: TextStyle(fontSize: 12, color: theme.colorScheme.onSurfaceVariant)),
+                            const SizedBox(height: 4),
+                            StatusPill(
+                              label: d.available ? 'متاح للحجز' : 'غير متاح حالياً',
+                              color: d.available ? AppTheme.successGreen : AppTheme.warningAmber,
+                            ),
                           ],
                         ),
                       ),
-                      Text(formatMoney(s.price), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 12.5)),
-                      const SizedBox(width: 8),
-                      FilledButton(
-                        style: FilledButton.styleFrom(
-                          padding: const EdgeInsets.symmetric(horizontal: 12),
-                          minimumSize: const Size(0, 34),
-                        ),
-                        onPressed: () => openBookingSheet(context, store, preServiceId: s.id),
-                        child: const Text('حجز', style: TextStyle(fontSize: 12)),
+                      FilledButton.tonal(
+                        onPressed: d.available ? () => openBookingSheet(context, store, preDoctorId: d.id) : null,
+                        child: const Text('احجز'),
                       ),
                     ],
                   ),
@@ -274,24 +188,69 @@ class PatientHomeTab extends StatelessWidget {
             )),
         const SizedBox(height: 12),
 
-        // Branches
-        const SectionHeader(title: 'فروعنا'),
-        const SizedBox(height: 10),
-        ...store.branches.map((b) => Padding(
-              padding: const EdgeInsets.only(bottom: 8),
-              child: Card(
-                child: ListTile(
-                  leading: Icon(Icons.location_on_outlined, color: theme.colorScheme.primary),
-                  title: Text(b.name, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5)),
-                  subtitle: Text('${b.address}\nالمواعيد: ${b.hours}', style: const TextStyle(fontSize: 12)),
-                  isThreeLine: true,
-                  trailing: IconButton(
-                    icon: const Icon(Icons.phone_outlined),
-                    onPressed: () => showSnack(context, 'اتصال بـ ${b.name}: ${b.phone}'),
+        // Services (only if added by doctor)
+        if (store.services.isNotEmpty) ...[
+          const SectionHeader(title: 'الخدمات والأسعار'),
+          const SizedBox(height: 10),
+          ...store.services.map((s) => Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Card(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(s.name, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
+                              Text('${s.category} • ${s.duration}', style: TextStyle(fontSize: 11.5, color: theme.colorScheme.onSurfaceVariant)),
+                            ],
+                          ),
+                        ),
+                        if (s.price > 0) ...[
+                          Text(formatMoney(s.price), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 12.5)),
+                          const SizedBox(width: 8),
+                        ],
+                        FilledButton(
+                          style: FilledButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(horizontal: 12),
+                            minimumSize: const Size(0, 34),
+                          ),
+                          onPressed: () => openBookingSheet(context, store, preServiceName: s.name, prePrice: s.price),
+                          child: const Text('حجز', style: TextStyle(fontSize: 12)),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
-              ),
-            )),
+              )),
+          const SizedBox(height: 12),
+        ],
+
+        // Address Card
+        const SectionHeader(title: 'عنوان العيادة ومواعيد العمل'),
+        const SizedBox(height: 10),
+        Card(
+          child: ListTile(
+            leading: Icon(Icons.location_on_outlined, color: theme.colorScheme.primary),
+            title: Text(store.clinicName, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5)),
+            subtitle: Text(
+              '${store.clinicAddress}\nالمواعيد: ${store.clinicHours}${store.clinicPhone.isNotEmpty ? '\nهاتف: ${store.clinicPhone}' : ''}',
+              style: const TextStyle(fontSize: 12, height: 1.45),
+            ),
+            isThreeLine: true,
+            trailing: store.clinicPhone.isNotEmpty
+                ? IconButton(
+                    icon: const Icon(Icons.phone_outlined),
+                    onPressed: () {
+                      Clipboard.setData(ClipboardData(text: store.clinicPhone));
+                      showSnack(context, 'تم نسخ رقم العيادة: ${store.clinicPhone}');
+                    },
+                  )
+                : null,
+          ),
+        ),
       ],
     );
   }
@@ -342,6 +301,8 @@ class PatientAppointmentsTab extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = store.currentPatient;
+    if (p == null) return const SizedBox.shrink();
+
     final list = store.appointments.where((a) {
       if (a.patientId != p.id) return false;
       if (store.apptFilter == 'upcoming') {
@@ -390,9 +351,7 @@ class PatientAppointmentsTab extends StatelessWidget {
           )
         else
           ...list.map((a) {
-            final d = store.getDoctor(a.doctorId);
-            final s = store.getService(a.serviceId);
-            final b = store.getBranch(a.branchId);
+            final d = store.getDoctorById(a.doctorId);
             final editable = a.status == AppointmentStatus.pending || a.status == AppointmentStatus.confirmed;
             return Padding(
               padding: const EdgeInsets.only(bottom: 10),
@@ -408,8 +367,8 @@ class PatientAppointmentsTab extends StatelessWidget {
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Text(s.name, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14)),
-                                Text('${d.name} • ${b.name}', style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.onSurfaceVariant)),
+                                Text(a.serviceName, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14)),
+                                Text(d.name, style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.onSurfaceVariant)),
                               ],
                             ),
                           ),
@@ -421,7 +380,7 @@ class PatientAppointmentsTab extends StatelessWidget {
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
                           Text('${a.date} • ${a.time}', style: const TextStyle(fontSize: 12.5)),
-                          Text(formatMoney(s.price), style: const TextStyle(fontWeight: FontWeight.w800)),
+                          if (a.price > 0) Text(formatMoney(a.price), style: const TextStyle(fontWeight: FontWeight.w800)),
                         ],
                       ),
                       if (a.note.isNotEmpty) ...[
@@ -488,6 +447,8 @@ class PatientRecordTab extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = store.currentPatient;
+    if (p == null) return const SizedBox.shrink();
+
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
@@ -501,7 +462,10 @@ class PatientRecordTab extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(p.name, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
-                      Text('العمر: ${p.age} • فصيلة الدم: ${p.bloodType}', style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.onSurfaceVariant)),
+                      Text(
+                        '${p.phone}${p.age > 0 ? ' • ${p.age} سنة' : ''}${p.bloodType != 'غير محدد' ? ' • فصيلة ${p.bloodType}' : ''}',
+                        style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.onSurfaceVariant),
+                      ),
                     ],
                   ),
                 ),
@@ -525,7 +489,7 @@ class PatientRecordTab extends StatelessWidget {
         SectionHeader(title: 'الروشتات والأدوية (${p.prescriptions.length})'),
         const SizedBox(height: 8),
         if (p.prescriptions.isEmpty)
-          const Card(child: Padding(padding: EdgeInsets.all(16), child: Center(child: Text('لا توجد روشتات مسجلة'))))
+          const Card(child: Padding(padding: EdgeInsets.all(16), child: Center(child: Text('لا توجد روشتات مسجلة بعد'))))
         else
           ...p.prescriptions.map((rx) => Padding(
                 padding: const EdgeInsets.only(bottom: 8),
@@ -535,24 +499,6 @@ class PatientRecordTab extends StatelessWidget {
                     title: Text(rx.medication, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
                     subtitle: Text('${rx.dose} • ${rx.duration}\n${rx.doctorName} • ${rx.date}'),
                     isThreeLine: true,
-                  ),
-                ),
-              )),
-        const SizedBox(height: 14),
-        SectionHeader(title: 'الأشعة والتقارير (${p.xrays.length})'),
-        const SizedBox(height: 8),
-        if (p.xrays.isEmpty)
-          const Card(child: Padding(padding: EdgeInsets.all(16), child: Center(child: Text('لا توجد أشعة مرفوعة'))))
-        else
-          ...p.xrays.map((xr) => Padding(
-                padding: const EdgeInsets.only(bottom: 8),
-                child: Card(
-                  child: ListTile(
-                    onTap: () => openXraySheet(context, xr),
-                    leading: const Icon(Icons.image_outlined, color: AppTheme.infoBlue),
-                    title: Text(xr.title, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
-                    subtitle: Text('${xr.doctorName} • ${xr.date}'),
-                    trailing: const Text('عرض', style: TextStyle(color: AppTheme.primaryTeal, fontWeight: FontWeight.w700)),
                   ),
                 ),
               )),
@@ -568,6 +514,8 @@ class PatientBillingTab extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = store.currentPatient;
+    if (p == null) return const SizedBox.shrink();
+
     final invs = store.invoices.where((i) => i.patientId == p.id).toList();
     final total = invs.fold<int>(0, (s, i) => s + i.total);
     final paid = invs.fold<int>(0, (s, i) => s + i.paid);
@@ -582,7 +530,7 @@ class PatientBillingTab extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text('ملخص الحساب', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
+                const Text('ملخص حسابي', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
                 const SizedBox(height: 10),
                 Row(
                   children: [
@@ -609,65 +557,56 @@ class PatientBillingTab extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 16),
-        const SectionHeader(title: 'الفواتير والإيصالات'),
+        const SectionHeader(title: 'فواتيري'),
         const SizedBox(height: 8),
-        ...invs.map((inv) => Padding(
-              padding: const EdgeInsets.only(bottom: 10),
-              child: Card(
-                child: Padding(
-                  padding: const EdgeInsets.all(14),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text('#${inv.id}', style: const TextStyle(fontWeight: FontWeight.w800)),
-                              Text('${inv.date} • ${inv.method}', style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.onSurfaceVariant)),
-                            ],
-                          ),
-                          StatusPill(
-                            label: inv.isPaid ? 'مدفوعة' : 'متبقي ${formatMoney(inv.remaining)}',
-                            color: inv.isPaid ? AppTheme.successGreen : AppTheme.warningAmber,
-                          ),
-                        ],
-                      ),
-                      const Divider(height: 18),
-                      ...inv.items.map((it) => Padding(
-                            padding: const EdgeInsets.symmetric(vertical: 2),
-                            child: Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                              children: [Text(it.name, style: const TextStyle(fontSize: 12.5)), Text(formatMoney(it.price), style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 12.5))],
+        if (invs.isEmpty)
+          const Card(child: Padding(padding: EdgeInsets.all(20), child: Center(child: Text('لا توجد فواتير مسجلة لك حالياً'))))
+        else
+          ...invs.map((inv) => Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(14),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text('#${inv.id}', style: const TextStyle(fontWeight: FontWeight.w800)),
+                                Text('${inv.date} • ${inv.method}', style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.onSurfaceVariant)),
+                              ],
                             ),
-                          )),
-                      const SizedBox(height: 10),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: FilledButton.tonal(
-                              onPressed: () => openReceiptSheet(context, store, inv),
-                              child: const Text('الإيصال'),
+                            StatusPill(
+                              label: inv.isPaid ? 'مدفوعة' : 'متبقي ${formatMoney(inv.remaining)}',
+                              color: inv.isPaid ? AppTheme.successGreen : AppTheme.warningAmber,
                             ),
+                          ],
+                        ),
+                        const Divider(height: 18),
+                        ...inv.items.map((it) => Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 2),
+                              child: Row(
+                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                children: [Text(it.name, style: const TextStyle(fontSize: 12.5)), Text(formatMoney(it.price), style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 12.5))],
+                              ),
+                            )),
+                        const SizedBox(height: 10),
+                        SizedBox(
+                          width: double.infinity,
+                          child: FilledButton.tonal(
+                            onPressed: () => openReceiptSheet(context, store, inv),
+                            child: const Text('عرض الإيصال'),
                           ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: inv.isPaid
-                                ? const Center(child: Text('✓ تم السداد', style: TextStyle(color: AppTheme.successGreen, fontWeight: FontWeight.w700)))
-                                : FilledButton(
-                                    onPressed: () => openPaySheet(context, store, inv),
-                                    child: const Text('ادفع الآن'),
-                                  ),
-                          ),
-                        ],
-                      ),
-                    ],
+                        ),
+                      ],
+                    ),
                   ),
                 ),
-              ),
-            )),
+              )),
       ],
     );
   }
@@ -705,6 +644,8 @@ class PatientMoreTab extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = store.currentPatient;
+    if (p == null) return const SizedBox.shrink();
+
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
@@ -717,7 +658,7 @@ class PatientMoreTab extends StatelessWidget {
             ),
             title: Text(p.name, style: const TextStyle(fontWeight: FontWeight.w800)),
             subtitle: Text(p.phone),
-            trailing: StatusPill(label: '${p.points} نقطة', color: AppTheme.warningAmber),
+            trailing: p.points > 0 ? StatusPill(label: '${p.points} نقطة', color: AppTheme.warningAmber) : null,
           ),
         ),
         const SizedBox(height: 12),
@@ -726,65 +667,35 @@ class PatientMoreTab extends StatelessWidget {
             children: [
               ListTile(
                 leading: const Icon(Icons.chat_outlined, color: AppTheme.successGreen),
-                title: const Text('المحادثة المباشرة مع العيادة', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5)),
+                title: const Text('التواصل المباشر مع العيادة', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5)),
                 trailing: const Icon(Icons.chevron_left),
-                onTap: () => openChatSheet(context, store),
-              ),
-              const Divider(height: 1),
-              ListTile(
-                leading: const Icon(Icons.card_giftcard, color: AppTheme.warningAmber),
-                title: const Text('نقاط الولاء والعروض', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5)),
-                trailing: const Icon(Icons.chevron_left),
-                onTap: () => openOffersSheet(context, store),
+                onTap: () => openChatSheet(context, store, p.id),
               ),
               const Divider(height: 1),
               ListTile(
                 leading: const Icon(Icons.emergency_outlined, color: AppTheme.errorRed),
-                title: const Text('دليل الطوارئ وحجز حالة عاجلة', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5)),
+                title: const Text('دليل طوارئ الأسنان', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5)),
                 trailing: const Icon(Icons.chevron_left),
                 onTap: () => openEmergencySheet(context, store),
               ),
               const Divider(height: 1),
               ListTile(
-                leading: const Icon(Icons.notifications_outlined, color: AppTheme.infoBlue),
-                title: const Text('الإشعارات والتذكيرات', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5)),
-                trailing: const Icon(Icons.chevron_left),
-                onTap: () => openNotificationsSheet(context, store),
+                leading: const Icon(Icons.location_on_outlined, color: AppTheme.primaryTeal),
+                title: const Text('عنوان العيادة', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5)),
+                subtitle: Text(store.clinicAddress),
               ),
             ],
           ),
         ),
-        const SizedBox(height: 12),
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.all(14),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text('تبديل حساب المريض (للتجربة)', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
-                const SizedBox(height: 8),
-                Wrap(
-                  spacing: 8,
-                  children: store.patients.map((pt) {
-                    return ChoiceChip(
-                      label: Text(pt.name.split(' ').first),
-                      selected: pt.id == store.currentPatientId,
-                      onSelected: (_) {
-                        store.setCurrentPatient(pt.id);
-                        showSnack(context, 'عرض حساب: ${pt.name}');
-                      },
-                    );
-                  }).toList(),
-                ),
-              ],
-            ),
+        const SizedBox(height: 16),
+        OutlinedButton.icon(
+          style: OutlinedButton.styleFrom(
+            foregroundColor: AppTheme.errorRed,
+            side: const BorderSide(color: AppTheme.errorRed),
           ),
-        ),
-        const SizedBox(height: 14),
-        FilledButton.icon(
-          onPressed: () => store.switchRole(UserRole.doctor),
-          icon: const Icon(Icons.admin_panel_settings_outlined),
-          label: const Text('الانتقال إلى لوحة الدكتور والإدارة'),
+          onPressed: store.logout,
+          icon: const Icon(Icons.logout),
+          label: const Text('تسجيل الخروج'),
         ),
       ],
     );
