@@ -3,6 +3,7 @@ import '../state/clinic_store.dart';
 import '../theme/app_theme.dart';
 import '../widgets/modals.dart';
 import 'doctor_screens.dart';
+import 'finance_hub_tab.dart';
 import 'patient_screens.dart';
 
 class HomeShell extends StatelessWidget {
@@ -49,11 +50,13 @@ class HomeShell extends StatelessWidget {
         NavigationDestination(icon: Icon(Icons.settings_outlined), selectedIcon: Icon(Icons.settings), label: 'العيادة'),
       ];
     } else {
-      subtitle = '${store.activeStaff?.name ?? 'دكتور'} • صلاحيات كاملة';
+      subtitle = store.isOwnerDoctor
+          ? '${store.activeStaff?.name ?? 'دكتور'} • مدير العيادة'
+          : '${store.activeStaff?.name ?? 'دكتور'} • طبيب';
       body = switch (store.tabIndex) {
         0 => DoctorTodayTab(store: store),
         1 => DoctorPatientsTab(store: store),
-        2 => DoctorFinanceTab(store: store),
+        2 => FinanceHubTab(store: store),
         3 => DoctorInventoryTab(store: store),
         _ => DoctorClinicTab(store: store),
       };

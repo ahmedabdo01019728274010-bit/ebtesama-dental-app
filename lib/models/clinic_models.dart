@@ -36,6 +36,307 @@ enum AppointmentStatus {
       AppointmentStatus.values.firstWhere((e) => e.name == name, orElse: () => AppointmentStatus.pending);
 }
 
+enum LabOrderStatus {
+  inProgress('قيد التصنيع', AppTheme.warningAmber),
+  received('تم الاستلام', AppTheme.infoBlue),
+  delivered('تم التسليم للمريض', AppTheme.successGreen);
+
+  const LabOrderStatus(this.label, this.color);
+  final String label;
+  final Color color;
+
+  static LabOrderStatus fromName(String? name) =>
+      LabOrderStatus.values.firstWhere((e) => e.name == name, orElse: () => LabOrderStatus.inProgress);
+}
+
+class PaymentEntry {
+  PaymentEntry({
+    required this.id,
+    required this.amount,
+    required this.date,
+    required this.method,
+    this.receivedBy = '',
+    this.note = '',
+  });
+
+  final String id;
+  final int amount;
+  final String date;
+  final String method;
+  final String receivedBy;
+  final String note;
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'amount': amount,
+        'date': date,
+        'method': method,
+        'receivedBy': receivedBy,
+        'note': note,
+      };
+
+  factory PaymentEntry.fromJson(Map<String, dynamic> j) => PaymentEntry(
+        id: (j['id'] as String?) ?? 'pay_${DateTime.now().millisecondsSinceEpoch}',
+        amount: (j['amount'] as num?)?.toInt() ?? 0,
+        date: (j['date'] as String?) ?? '',
+        method: (j['method'] as String?) ?? 'كاش',
+        receivedBy: (j['receivedBy'] as String?) ?? '',
+        note: (j['note'] as String?) ?? '',
+      );
+}
+
+class DentalLab {
+  DentalLab({
+    required this.id,
+    required this.name,
+    required this.phone,
+    this.address = '',
+    this.specialty = 'تركيبات ثابتة ومتحركة',
+    this.notes = '',
+  });
+
+  final String id;
+  String name;
+  String phone;
+  String address;
+  String specialty;
+  String notes;
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'name': name,
+        'phone': phone,
+        'address': address,
+        'specialty': specialty,
+        'notes': notes,
+      };
+
+  factory DentalLab.fromJson(Map<String, dynamic> j) => DentalLab(
+        id: j['id'] as String,
+        name: j['name'] as String,
+        phone: (j['phone'] as String?) ?? '',
+        address: (j['address'] as String?) ?? '',
+        specialty: (j['specialty'] as String?) ?? 'تركيبات',
+        notes: (j['notes'] as String?) ?? '',
+      );
+}
+
+class LabOrder {
+  LabOrder({
+    required this.id,
+    required this.labId,
+    this.patientId,
+    required this.workType,
+    required this.totalCost,
+    required this.paidAmount,
+    required this.orderDate,
+    this.dueDate = '',
+    this.status = LabOrderStatus.inProgress,
+    this.notes = '',
+    List<PaymentEntry>? payments,
+  }) : payments = payments ?? [];
+
+  final String id;
+  final String labId;
+  final String? patientId;
+  final String workType;
+  final int totalCost;
+  int paidAmount;
+  final String orderDate;
+  final String dueDate;
+  LabOrderStatus status;
+  final String notes;
+  final List<PaymentEntry> payments;
+
+  int get remaining => (totalCost - paidAmount).clamp(0, totalCost);
+  bool get isPaid => remaining == 0;
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'labId': labId,
+        'patientId': patientId,
+        'workType': workType,
+        'totalCost': totalCost,
+        'paidAmount': paidAmount,
+        'orderDate': orderDate,
+        'dueDate': dueDate,
+        'status': status.name,
+        'notes': notes,
+        'payments': payments.map((e) => e.toJson()).toList(),
+      };
+
+  factory LabOrder.fromJson(Map<String, dynamic> j) => LabOrder(
+        id: j['id'] as String,
+        labId: j['labId'] as String,
+        patientId: j['patientId'] as String?,
+        workType: (j['workType'] as String?) ?? 'تركيبة',
+        totalCost: (j['totalCost'] as num?)?.toInt() ?? 0,
+        paidAmount: (j['paidAmount'] as num?)?.toInt() ?? 0,
+        orderDate: (j['orderDate'] as String?) ?? '',
+        dueDate: (j['dueDate'] as String?) ?? '',
+        status: LabOrderStatus.fromName(j['status'] as String?),
+        notes: (j['notes'] as String?) ?? '',
+        payments: ((j['payments'] as List?) ?? const [])
+            .whereType<Map<String, dynamic>>()
+            .map(PaymentEntry.fromJson)
+            .toList(),
+      );
+}
+
+class SupplyPurchase {
+  SupplyPurchase({
+    required this.id,
+    required this.itemName,
+    this.supplier = '',
+    required this.qty,
+    this.unit = 'علبة',
+    required this.totalCost,
+    required this.paidAmount,
+    required this.date,
+    this.method = 'كاش',
+    this.notes = '',
+  });
+
+  final String id;
+  final String itemName;
+  final String supplier;
+  final int qty;
+  final String unit;
+  final int totalCost;
+  int paidAmount;
+  final String date;
+  String method;
+  final String notes;
+
+  int get remaining => (totalCost - paidAmount).clamp(0, totalCost);
+  bool get isPaid => remaining == 0;
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'itemName': itemName,
+        'supplier': supplier,
+        'qty': qty,
+        'unit': unit,
+        'totalCost': totalCost,
+        'paidAmount': paidAmount,
+        'date': date,
+        'method': method,
+        'notes': notes,
+      };
+
+  factory SupplyPurchase.fromJson(Map<String, dynamic> j) => SupplyPurchase(
+        id: j['id'] as String,
+        itemName: j['itemName'] as String,
+        supplier: (j['supplier'] as String?) ?? '',
+        qty: (j['qty'] as num?)?.toInt() ?? 1,
+        unit: (j['unit'] as String?) ?? 'علبة',
+        totalCost: (j['totalCost'] as num?)?.toInt() ?? 0,
+        paidAmount: (j['paidAmount'] as num?)?.toInt() ?? 0,
+        date: (j['date'] as String?) ?? '',
+        method: (j['method'] as String?) ?? 'كاش',
+        notes: (j['notes'] as String?) ?? '',
+      );
+}
+
+class ExternalExpense {
+  ExternalExpense({
+    required this.id,
+    required this.title,
+    required this.category,
+    required this.amount,
+    required this.date,
+    this.method = 'كاش',
+    this.notes = '',
+  });
+
+  final String id;
+  final String title;
+  final String category;
+  final int amount;
+  final String date;
+  final String method;
+  final String notes;
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'title': title,
+        'category': category,
+        'amount': amount,
+        'date': date,
+        'method': method,
+        'notes': notes,
+      };
+
+  factory ExternalExpense.fromJson(Map<String, dynamic> j) => ExternalExpense(
+        id: j['id'] as String,
+        title: j['title'] as String,
+        category: (j['category'] as String?) ?? 'أخرى',
+        amount: (j['amount'] as num?)?.toInt() ?? 0,
+        date: (j['date'] as String?) ?? '',
+        method: (j['method'] as String?) ?? 'كاش',
+        notes: (j['notes'] as String?) ?? '',
+      );
+}
+
+class NurseSalaryRecord {
+  NurseSalaryRecord({
+    required this.id,
+    required this.nurseName,
+    required this.monthLabel,
+    required this.baseSalary,
+    this.bonus = 0,
+    this.deduction = 0,
+    required this.paidAmount,
+    required this.date,
+    this.notes = '',
+    List<PaymentEntry>? payments,
+  }) : payments = payments ?? [];
+
+  final String id;
+  String nurseName;
+  String monthLabel;
+  int baseSalary;
+  int bonus;
+  int deduction;
+  int paidAmount;
+  String date;
+  String notes;
+  final List<PaymentEntry> payments;
+
+  int get netSalary => (baseSalary + bonus - deduction).clamp(0, 10000000);
+  int get remaining => (netSalary - paidAmount).clamp(0, netSalary);
+  bool get isFullyPaid => remaining == 0;
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'nurseName': nurseName,
+        'monthLabel': monthLabel,
+        'baseSalary': baseSalary,
+        'bonus': bonus,
+        'deduction': deduction,
+        'paidAmount': paidAmount,
+        'date': date,
+        'notes': notes,
+        'payments': payments.map((e) => e.toJson()).toList(),
+      };
+
+  factory NurseSalaryRecord.fromJson(Map<String, dynamic> j) => NurseSalaryRecord(
+        id: j['id'] as String,
+        nurseName: (j['nurseName'] as String?) ?? 'ممرض/ة',
+        monthLabel: (j['monthLabel'] as String?) ?? '',
+        baseSalary: (j['baseSalary'] as num?)?.toInt() ?? 0,
+        bonus: (j['bonus'] as num?)?.toInt() ?? 0,
+        deduction: (j['deduction'] as num?)?.toInt() ?? 0,
+        paidAmount: (j['paidAmount'] as num?)?.toInt() ?? 0,
+        date: (j['date'] as String?) ?? '',
+        notes: (j['notes'] as String?) ?? '',
+        payments: ((j['payments'] as List?) ?? const [])
+            .whereType<Map<String, dynamic>>()
+            .map(PaymentEntry.fromJson)
+            .toList(),
+      );
+}
+
 class StaffAccount {
   StaffAccount({
     required this.id,
@@ -353,7 +654,8 @@ class Invoice {
     required this.total,
     required this.paid,
     required this.method,
-  });
+    List<PaymentEntry>? payments,
+  }) : payments = payments ?? [];
 
   final String id;
   final String patientId;
@@ -362,6 +664,7 @@ class Invoice {
   final int total;
   int paid;
   String method;
+  final List<PaymentEntry> payments;
 
   int get remaining => (total - paid).clamp(0, total);
   bool get isPaid => remaining == 0;
@@ -374,20 +677,41 @@ class Invoice {
         'total': total,
         'paid': paid,
         'method': method,
+        'payments': payments.map((e) => e.toJson()).toList(),
       };
 
-  factory Invoice.fromJson(Map<String, dynamic> j) => Invoice(
-        id: j['id'] as String,
-        patientId: j['patientId'] as String,
-        date: (j['date'] as String?) ?? '',
-        items: ((j['items'] as List?) ?? const [])
-            .whereType<Map<String, dynamic>>()
-            .map(InvoiceItem.fromJson)
-            .toList(),
-        total: (j['total'] as num?)?.toInt() ?? 0,
-        paid: (j['paid'] as num?)?.toInt() ?? 0,
-        method: (j['method'] as String?) ?? 'كاش',
-      );
+  factory Invoice.fromJson(Map<String, dynamic> j) {
+    final paid = (j['paid'] as num?)?.toInt() ?? 0;
+    final date = (j['date'] as String?) ?? '';
+    final method = (j['method'] as String?) ?? 'كاش';
+    final rawPays = (j['payments'] as List?) ?? const [];
+    final parsedPays = rawPays
+        .whereType<Map<String, dynamic>>()
+        .map(PaymentEntry.fromJson)
+        .toList();
+    if (parsedPays.isEmpty && paid > 0) {
+      parsedPays.add(PaymentEntry(
+        id: 'pay_init_${j['id']}',
+        amount: paid,
+        date: date,
+        method: method,
+        note: 'دفعة أولية',
+      ));
+    }
+    return Invoice(
+      id: j['id'] as String,
+      patientId: j['patientId'] as String,
+      date: date,
+      items: ((j['items'] as List?) ?? const [])
+          .whereType<Map<String, dynamic>>()
+          .map(InvoiceItem.fromJson)
+          .toList(),
+      total: (j['total'] as num?)?.toInt() ?? 0,
+      paid: paid,
+      method: method,
+      payments: parsedPays,
+    );
+  }
 }
 
 class InventoryItem {

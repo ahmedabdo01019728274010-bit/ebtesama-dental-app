@@ -3,6 +3,7 @@ import '../models/clinic_models.dart';
 import '../state/clinic_store.dart';
 import '../theme/app_theme.dart';
 import '../widgets/common_widgets.dart';
+import '../widgets/management_modals.dart';
 import '../widgets/modals.dart';
 
 class DoctorTodayTab extends StatelessWidget {
@@ -295,22 +296,68 @@ class DoctorPatientsTab extends StatelessWidget {
                       ],
                     ),
                     if (store.canEditMedical) ...[
-                      const SizedBox(height: 12),
+                      const SizedBox(height: 10),
+                      Builder(
+                        builder: (ctx) {
+                          final due = store.patientTotalDue(selected.id);
+                          final paid = store.patientTotalPaid(selected.id);
+                          return Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                            decoration: BoxDecoration(
+                              color: (due > 0 ? AppTheme.warningAmber : AppTheme.successGreen).withValues(alpha: 0.1),
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                Text('دفع: ${formatMoney(paid)}', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: AppTheme.successGreen)),
+                                Text(
+                                  due > 0 ? 'عليه: ${formatMoney(due)}' : 'الحساب خالص',
+                                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: due > 0 ? AppTheme.errorRed : AppTheme.successGreen),
+                                ),
+                              ],
+                            ),
+                          );
+                        },
+                      ),
+                      const SizedBox(height: 10),
                       Row(
                         children: [
                           Expanded(
                             child: FilledButton.tonal(
                               onPressed: () => openAddRxSheet(context, store, selected),
-                              child: const Text('+ إضافة روشتة'),
+                              child: const Text('+ روشتة', style: TextStyle(fontSize: 12)),
                             ),
                           ),
-                          const SizedBox(width: 8),
+                          const SizedBox(width: 6),
                           Expanded(
                             child: FilledButton(
                               onPressed: () => openAddInvoiceSheet(context, store, prePatientId: selected.id),
-                              child: const Text('+ إنشاء فاتورة'),
+                              child: const Text('+ فاتورة', style: TextStyle(fontSize: 12)),
                             ),
                           ),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: OutlinedButton.icon(
+                              onPressed: () => openPatientAccountLedgerSheet(context, store, selected),
+                              icon: const Icon(Icons.receipt_long_outlined, size: 16),
+                              label: const Text('كشف الحساب', style: TextStyle(fontSize: 12)),
+                            ),
+                          ),
+                          if (store.patientTotalDue(selected.id) > 0) ...[
+                            const SizedBox(width: 6),
+                            Expanded(
+                              child: FilledButton.tonalIcon(
+                                onPressed: () => openDeductPatientPaymentSheet(context, store, selected),
+                                icon: const Icon(Icons.payments_outlined, size: 16),
+                                label: const Text('تنزيل دفعة', style: TextStyle(fontSize: 12)),
+                              ),
+                            ),
+                          ],
                         ],
                       ),
                     ],
@@ -682,12 +729,20 @@ class DoctorClinicTab extends StatelessWidget {
                 trailing: const Icon(Icons.chevron_left),
                 onTap: () => openBackupManagerSheet(context, store),
               ),
-              if (store.canManageClinic) ...[
+              if (store.isOwnerDoctor) ...[
+                const Divider(height: 1),
+                ListTile(
+                  leading: const Icon(Icons.lock_person_outlined, color: AppTheme.crownIndigo),
+                  title: const Text('مرتبات الممرضين (سري لك فقط)', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5)),
+                  subtitle: Text('المصروف: ${formatMoney(store.totalNurseSalariesPaid)} • المتبقي: ${formatMoney(store.totalNurseSalariesDue)}'),
+                  trailing: const Icon(Icons.chevron_left),
+                  onTap: () => store.setTab(2),
+                ),
                 const Divider(height: 1),
                 ListTile(
                   leading: const Icon(Icons.password_outlined, color: AppTheme.primaryTeal),
                   title: const Text('تغيير كلمات المرور', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5)),
-                  subtitle: const Text('للدكاترة والممرض/ة'),
+                  subtitle: const Text('للدكاترة والممرض/ة (حصري لمدير العيادة)'),
                   trailing: const Icon(Icons.chevron_left),
                   onTap: () => openChangePasswordsSheet(context, store),
                 ),
